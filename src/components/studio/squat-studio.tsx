@@ -6,7 +6,10 @@ import {
   Pause,
   Play,
   RotateCcw,
+  Save,
   SwitchCamera,
+  Volume2,
+  VolumeX,
 } from "lucide-react"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
@@ -22,8 +25,17 @@ import {
 import { Progress } from "@/components/ui/progress"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { Toggle } from "@/components/ui/toggle"
+import {
+  buildSession,
+  clearSessions,
+  deleteSession,
+  loadSessions,
+  saveSession,
+  type TrainingSession,
+} from "@/lib/history/sessions"
 import { getPoseLandmarker, toLandmarks, type DetectorStatus } from "@/lib/pose/detector"
-import { mirrorLandmarks, smoothLandmarks } from "@/lib/pose/geometry"
+import { mirrorLandmarks } from "@/lib/pose/geometry"
+import { PoseStabilizer, type TrackingQuality } from "@/lib/pose/stabilize"
 import type { CameraView, Landmark } from "@/lib/pose/types"
 import {
   averageScore,
@@ -32,6 +44,11 @@ import {
 } from "@/lib/squat/analyze"
 import { demoSquatLandmarks } from "@/lib/squat/demo"
 import { buildStandardGhost } from "@/lib/squat/ghost"
+import {
+  CoachVoice,
+  readVoicePreference,
+  writeVoicePreference,
+} from "@/lib/voice/coach-voice"
 import { drawPoseScene } from "./pose-canvas"
 
 type SessionMode = "idle" | "camera" | "demo"
@@ -45,6 +62,13 @@ const PHASE_LABEL: Record<SquatFrameResult["phase"], string> = {
   ascending: "站起",
 }
 
+const QUALITY_LABEL: Record<TrackingQuality, string> = {
+  lost: "未识别到人体",
+  holding: "短暂丢失，保持上一帧",
+  unstable: "识别抖动",
+  stable: "识别稳定",
+}
+
 function cueClass(tone: SquatFrameResult["cue"]["tone"]): string {
   if (tone === "error") return "border-rose-400/40 bg-rose-500/15 text-rose-50"
   if (tone === "warning") return "border-amber-400/40 bg-amber-500/15 text-amber-50"
@@ -52,10 +76,21 @@ function cueClass(tone: SquatFrameResult["cue"]["tone"]): string {
   return "border-sky-400/40 bg-sky-500/15 text-sky-50"
 }
 
+function formatSessionTime(iso: string): string {
+  return new Intl.DateTimeFormat("zh-CN", {
+    month: "numeric",
+    day: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(new Date(iso))
+}
+
 export function SquatStudio() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const coachRef = useRef(new SquatCoach("front"))
+  const stabilizerRef = useRef(new PoseStabilizer())
+  const voiceRef = useRef(new CoachVoice())
   const landmarksRef = useRef<Landmark[] | null>(null)
   const rafRef = useRef<number>(0)
   const streamRef = useRef<MediaStream | null>(null)
@@ -66,29 +101,63 @@ export function SquatStudio() {
   const pausedRef = useRef(false)
   const demoFaultRef = useRef(false)
   const demoStartedAtRef = useRef(0)
+  const sessionStartedAtRef = useRef<string | null>(null)
+  const lastSpokenCueRef = useRef("")
+  const lastSpokenRepRef = useRef(0)
+  const lastCalibratedRef = useRef(false)
 
   const [mode, setMode] = useState<SessionMode>("idle")
   const [view, setView] = useState<CameraView>("front")
   const [mirror, setMirror] = useState(true)
   const [paused, setPaused] = useState(false)
   const [demoFault, setDemoFault] = useState(false)
+  const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user")
   const [modelState, setModelState] = useState<"idle" | "loading" | "ready" | "error">(
     "idle",
   )
   const [detectorStatus, setDetectorStatus] = useState<DetectorStatus | null>(null)
   const [cameraError, setCameraError] = useState<string | null>(null)
+  const [trackingQuality, setTrackingQuality] = useState<TrackingQuality>("lost")
+  const [history, setHistory] = useState<TrainingSession[]>([])
+  const [saveNotice, setSaveNotice] = useState<string | null>(null)
   const [frame, setFrame] = useState<SquatFrameResult>(() =>
     new SquatCoach("front").update(null),
   )
+
+  const persistCurrentSet = useCallback(() => {
+    const reps = coachRef.current.getReps()
+    if (modeRef.current === "idle" || reps.length === 0 || !sessionStartedAtRef.current) {
+      return false
+    }
+    const sessionMode = modeRef.current
+    if (sessionMode !== "camera" && sessionMode !== "demo") return false
+    const session = buildSession({
+      startedAt: sessionStartedAtRef.current,
+      view: viewRef.current,
+      mode: sessionMode,
+      reps,
+    })
+    if (!session) return false
+    setHistory(saveSession(session))
+    sessionStartedAtRef.current = new Date().toISOString()
+    setSaveNotice(`已保存 ${session.reps.length} 次训练记录`)
+    return true
+  }, [])
 
   useEffect(() => {
     modeRef.current = mode
   }, [mode])
   useEffect(() => {
+    if (viewRef.current === view) return
+    persistCurrentSet()
     viewRef.current = view
     coachRef.current.setView(view)
-  }, [view])
+    stabilizerRef.current.reset()
+    lastSpokenRepRef.current = 0
+    lastCalibratedRef.current = false
+    sessionStartedAtRef.current = new Date().toISOString()
+  }, [persistCurrentSet, view])
   useEffect(() => {
     mirrorRef.current = mirror
   }, [mirror])
@@ -98,6 +167,21 @@ export function SquatStudio() {
   useEffect(() => {
     demoFaultRef.current = demoFault
   }, [demoFault])
+  useEffect(() => {
+    const frameId = window.requestAnimationFrame(() => {
+      const enabled = readVoicePreference()
+      setVoiceEnabled(enabled)
+      voiceRef.current.setEnabled(enabled)
+      setHistory(loadSessions())
+    })
+    return () => window.cancelAnimationFrame(frameId)
+  }, [])
+
+  useEffect(() => {
+    if (!saveNotice) return
+    const timerId = window.setTimeout(() => setSaveNotice(null), 4000)
+    return () => window.clearTimeout(timerId)
+  }, [saveNotice])
 
   const stopCamera = useCallback(() => {
     streamRef.current?.getTracks().forEach((track) => track.stop())
@@ -110,7 +194,6 @@ export function SquatStudio() {
       setCameraError(null)
       setModelState("loading")
       try {
-        stopCamera()
         const stream = await navigator.mediaDevices.getUserMedia({
           audio: false,
           video: {
@@ -119,6 +202,9 @@ export function SquatStudio() {
             height: { ideal: 720 },
           },
         })
+        persistCurrentSet()
+        coachRef.current.reset()
+        stopCamera()
         streamRef.current = stream
         const video = videoRef.current
         if (!video) throw new Error("video-missing")
@@ -129,14 +215,19 @@ export function SquatStudio() {
           setModelState("ready")
         })
         coachRef.current.reset()
+        stabilizerRef.current.reset()
         landmarksRef.current = null
+        sessionStartedAtRef.current = new Date().toISOString()
+        lastSpokenRepRef.current = 0
+        lastCalibratedRef.current = false
+        voiceRef.current.unlock()
         setFacingMode(nextFacing)
         setMirror(nextFacing === "user")
         setMode("camera")
         setPaused(false)
       } catch (error) {
-        stopCamera()
-        setModelState("error")
+        if (modeRef.current !== "demo") stopCamera()
+        setModelState(modeRef.current === "idle" ? "error" : "ready")
         const name = error instanceof DOMException ? error.name : ""
         if (name === "NotAllowedError") {
           setCameraError("摄像头权限被拒绝。你可以改用演示模式，或在浏览器设置里允许摄像头。")
@@ -147,11 +238,12 @@ export function SquatStudio() {
         }
       }
     },
-    [stopCamera],
+    [persistCurrentSet, stopCamera],
   )
 
   const startDemo = useCallback(async () => {
     setCameraError(null)
+    persistCurrentSet()
     stopCamera()
     setModelState("loading")
     try {
@@ -163,12 +255,17 @@ export function SquatStudio() {
       setModelState("ready")
     }
     coachRef.current.reset()
+    stabilizerRef.current.reset()
     landmarksRef.current = null
     demoStartedAtRef.current = performance.now()
+    sessionStartedAtRef.current = new Date().toISOString()
+    lastSpokenRepRef.current = 0
+    lastCalibratedRef.current = false
+    voiceRef.current.unlock()
     setMode("demo")
     setPaused(false)
     setMirror(false)
-  }, [stopCamera])
+  }, [persistCurrentSet, stopCamera])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -209,6 +306,7 @@ export function SquatStudio() {
 
           let nextLandmarks: Landmark[] | null = landmarksRef.current
           let shouldAnalyze = modeRef.current !== "camera"
+          let quality: TrackingQuality = "stable"
           if (modeRef.current === "demo") {
             nextLandmarks = demoSquatLandmarks(
               now - demoStartedAtRef.current,
@@ -247,19 +345,25 @@ export function SquatStudio() {
           if (nextLandmarks && modeRef.current === "camera" && mirrorRef.current) {
             nextLandmarks = mirrorLandmarks(nextLandmarks)
           }
-          const smoothed = nextLandmarks
-            ? smoothLandmarks(landmarksRef.current, nextLandmarks)
-            : null
-          landmarksRef.current = smoothed
-          const analysis = coachRef.current.update(smoothed)
+          const stabilized =
+            modeRef.current === "camera"
+              ? stabilizerRef.current.update(nextLandmarks, now)
+              : { landmarks: nextLandmarks, quality: nextLandmarks ? "stable" : "lost" }
+          quality = stabilized.quality as TrackingQuality
+          landmarksRef.current = stabilized.landmarks
+          const analysis = coachRef.current.update(stabilized.landmarks, now)
           const ghost =
-            smoothed && analysis.metrics
-              ? buildStandardGhost(smoothed, viewRef.current, analysis.metrics.kneeAngle)
+            stabilized.landmarks && analysis.metrics
+              ? buildStandardGhost(
+                  stabilized.landmarks,
+                  viewRef.current,
+                  analysis.metrics.kneeAngle,
+                )
               : null
 
           drawPoseScene(canvas, {
             video: modeRef.current === "camera" ? videoRef.current : null,
-            landmarks: smoothed,
+            landmarks: stabilized.landmarks,
             ghost,
             mirror: modeRef.current === "camera" ? mirrorRef.current : false,
             tone: analysis.cue.tone,
@@ -268,6 +372,7 @@ export function SquatStudio() {
           if (now - lastUiUpdate > 80) {
             lastUiUpdate = now
             setFrame(analysis)
+            setTrackingQuality(quality)
           }
         } finally {
           detecting = false
@@ -283,7 +388,32 @@ export function SquatStudio() {
     }
   }, [])
 
-  useEffect(() => () => stopCamera(), [stopCamera])
+  useEffect(() => () => {
+    stopCamera()
+    voiceRef.current.stop()
+  }, [stopCamera])
+
+  useEffect(() => {
+    if (mode === "idle" || paused) return
+    if (frame.calibrated && !lastCalibratedRef.current) {
+      lastCalibratedRef.current = true
+      voiceRef.current.speak("标定完成，可以开始下蹲。", { force: true })
+    }
+    if (frame.reps.length > lastSpokenRepRef.current) {
+      const rep = frame.reps[frame.reps.length - 1]
+      lastSpokenRepRef.current = frame.reps.length
+      const issueText = rep.issues.length > 0 ? `，注意${rep.issues[0]}` : "，动作稳定"
+      voiceRef.current.speak(`第${rep.index}次，${rep.score}分${issueText}`, { force: true })
+      return
+    }
+    if (
+      (frame.cue.tone === "error" || frame.cue.tone === "warning") &&
+      frame.cue.text !== lastSpokenCueRef.current
+    ) {
+      lastSpokenCueRef.current = frame.cue.text
+      voiceRef.current.speak(frame.cue.text)
+    }
+  }, [frame, mode, paused])
 
   const score = averageScore(frame.reps)
   const lastRep = frame.reps.at(-1)
@@ -307,15 +437,15 @@ export function SquatStudio() {
             <p className="text-xs tracking-[0.24em] text-emerald-300/80">LIVE SQUAT COACH</p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">蹲准</h1>
             <p className="mt-1 max-w-2xl text-sm text-emerald-100/70">
-              打开摄像头做深蹲，系统在本地对照标准动作，即时提示膝盖、深度、躯干和脚跟。画面不会上传。
+              打开摄像头做深蹲，系统在本地对照标准动作，即时提示并语音纠正。训练记录保存在这台设备上，画面不会上传。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Badge variant="secondary">深蹲 · 第一版</Badge>
+            <Badge variant="secondary">深蹲</Badge>
             <Badge variant="outline">本地推理</Badge>
             {detectorStatus ? (
               <Badge variant="outline">
-                {detectorStatus.delegate} · {detectorStatus.modelSource === "local" ? "本地模型" : "在线模型"}
+                {detectorStatus.delegate} · {detectorStatus.modelVariant === "full" ? "高精度模型" : "轻量模型"}
               </Badge>
             ) : null}
           </div>
@@ -329,9 +459,14 @@ export function SquatStudio() {
             <canvas ref={canvasRef} className="h-full w-full" />
             <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3">
               <Badge className="bg-black/55 text-emerald-50">{PHASE_LABEL[frame.phase]}</Badge>
-              <Badge className="bg-black/55 text-emerald-50">
-                {mode === "demo" ? "演示模式" : mode === "camera" ? "实时摄像头" : "未开始"}
-              </Badge>
+              <div className="flex flex-col items-end gap-2">
+                <Badge className="bg-black/55 text-emerald-50">
+                  {mode === "demo" ? "演示模式" : mode === "camera" ? "实时摄像头" : "未开始"}
+                </Badge>
+                {mode !== "idle" ? (
+                  <Badge className="bg-black/55 text-emerald-50">{QUALITY_LABEL[trackingQuality]}</Badge>
+                ) : null}
+              </div>
             </div>
             <div
               className={`absolute inset-x-3 bottom-3 rounded-xl border px-4 py-3 text-sm sm:text-base ${cueClass(frame.cue.tone)}`}
@@ -369,10 +504,30 @@ export function SquatStudio() {
             </Button>
             <Button
               variant="outline"
+              disabled={!canControl || frame.reps.length === 0}
+              onClick={() => {
+                if (!persistCurrentSet()) return
+                coachRef.current.reset()
+                stabilizerRef.current.reset()
+                lastSpokenRepRef.current = 0
+                lastCalibratedRef.current = false
+                setFrame(coachRef.current.update(landmarksRef.current, performance.now()))
+              }}
+            >
+              <Save data-icon="inline-start" />
+              保存本组
+            </Button>
+            <Button
+              variant="outline"
               disabled={!canControl}
               onClick={() => {
                 coachRef.current.reset()
-                setFrame(coachRef.current.update(landmarksRef.current))
+                stabilizerRef.current.reset()
+                lastSpokenRepRef.current = 0
+                lastCalibratedRef.current = false
+                sessionStartedAtRef.current = new Date().toISOString()
+                setSaveNotice(null)
+                setFrame(coachRef.current.update(landmarksRef.current, performance.now()))
               }}
             >
               <RotateCcw data-icon="inline-start" />
@@ -397,6 +552,19 @@ export function SquatStudio() {
               镜像
             </Toggle>
             <Toggle
+              pressed={voiceEnabled}
+              onPressedChange={(pressed) => {
+                setVoiceEnabled(pressed)
+                voiceRef.current.setEnabled(pressed)
+                writeVoicePreference(pressed)
+                if (pressed) voiceRef.current.unlock()
+              }}
+              variant="outline"
+            >
+              {voiceEnabled ? <Volume2 /> : <VolumeX />}
+              语音
+            </Toggle>
+            <Toggle
               pressed={demoFault}
               onPressedChange={setDemoFault}
               disabled={mode !== "demo"}
@@ -406,6 +574,12 @@ export function SquatStudio() {
             </Toggle>
           </div>
 
+          {saveNotice ? (
+            <Alert>
+              <AlertTitle>训练记录已保存</AlertTitle>
+              <AlertDescription>{saveNotice}</AlertDescription>
+            </Alert>
+          ) : null}
           {cameraError ? (
             <Alert variant="destructive">
               <CameraOff />
@@ -416,7 +590,7 @@ export function SquatStudio() {
           {modelState === "loading" ? (
             <Alert>
               <AlertTitle>正在加载姿态模型</AlertTitle>
-              <AlertDescription>首次打开需要下载本地推理文件，完成后即可开始纠正。</AlertDescription>
+              <AlertDescription>首次打开会优先加载高精度模型，完成后即可开始纠正。</AlertDescription>
             </Alert>
           ) : null}
         </section>
@@ -555,6 +729,55 @@ export function SquatStudio() {
                 <div className="rounded-lg border border-white/10 px-3 py-2 text-sm">
                   本组最常见问题：{summaryIssues[0][0]}（{summaryIssues[0][1]} 次）
                 </div>
+              ) : null}
+            </CardContent>
+          </Card>
+
+          <Card className="bg-[#0d1c16] text-emerald-50 ring-white/10">
+            <CardHeader>
+              <CardTitle>训练历史</CardTitle>
+              <CardDescription className="text-emerald-100/65">
+                记录只保存在当前浏览器，不会上传。
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              {history.length === 0 ? (
+                <p className="text-sm text-emerald-100/65">
+                  还没有保存的训练。完成一组后点击「保存本组」。
+                </p>
+              ) : (
+                <ul className="space-y-2">
+                  {history.slice(0, 8).map((session) => (
+                    <li key={session.id} className="rounded-lg bg-white/5 px-3 py-2 text-sm">
+                      <div className="flex items-center justify-between gap-2">
+                        <span>{formatSessionTime(session.endedAt)}</span>
+                        <span>{session.averageScore ?? "—"} 分</span>
+                      </div>
+                      <p className="mt-1 text-xs text-emerald-100/65">
+                        {session.view === "front" ? "正面" : "侧面"} · {session.reps.length} 次
+                        {session.mode === "demo" ? " · 演示" : ""}
+                        {session.topIssue ? ` · ${session.topIssue}` : " · 动作稳定"}
+                      </p>
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        className="mt-1 px-0 text-emerald-100/70"
+                        onClick={() => setHistory(deleteSession(session.id))}
+                      >
+                        删除
+                      </Button>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {history.length > 0 ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setHistory(clearSessions())}
+                >
+                  清空历史
+                </Button>
               ) : null}
             </CardContent>
           </Card>

@@ -3,12 +3,16 @@ import type { Landmark } from "./types"
 const MEDIAPIPE_VERSION = "1.5.0"
 const LOCAL_WASM_ROOT = "/models/wasm"
 const CDN_WASM_ROOT = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MEDIAPIPE_VERSION}/wasm`
-const LOCAL_MODEL = "/models/pose_landmarker_lite.task"
-const CDN_MODEL =
+const LOCAL_FULL_MODEL = "/models/pose_landmarker_full.task"
+const LOCAL_LITE_MODEL = "/models/pose_landmarker_lite.task"
+const CDN_FULL_MODEL =
+  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task"
+const CDN_LITE_MODEL =
   "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
 
 export type DetectorStatus = {
   modelSource: "local" | "cdn"
+  modelVariant: "full" | "lite"
   delegate: "GPU" | "CPU"
 }
 
@@ -54,43 +58,71 @@ export async function getPoseLandmarker(): Promise<{
     status: DetectorStatus
   }> = (async () => {
     const vision = await import("@mediapipe/tasks-vision")
-    const [hasLocalWasm, hasLocalModel] = await Promise.all([
+    const [hasLocalWasm, hasLocalFull, hasLocalLite] = await Promise.all([
       assetExists(`${LOCAL_WASM_ROOT}/vision_wasm_internal.wasm`),
-      assetExists(LOCAL_MODEL),
+      assetExists(LOCAL_FULL_MODEL),
+      assetExists(LOCAL_LITE_MODEL),
     ])
     const wasmRoot = hasLocalWasm ? LOCAL_WASM_ROOT : CDN_WASM_ROOT
-    const modelAssetPath = hasLocalModel ? LOCAL_MODEL : CDN_MODEL
+    const modelVariant: DetectorStatus["modelVariant"] = hasLocalFull || !hasLocalLite ? "full" : "lite"
+    const modelAssetPath: string = hasLocalFull
+      ? LOCAL_FULL_MODEL
+      : hasLocalLite
+        ? LOCAL_LITE_MODEL
+        : CDN_FULL_MODEL
     const modelSource: DetectorStatus["modelSource"] =
-      hasLocalWasm && hasLocalModel ? "local" : "cdn"
+      hasLocalWasm && (hasLocalFull || hasLocalLite) ? "local" : "cdn"
     const fileset = await vision.FilesetResolver.forVisionTasks(wasmRoot)
     const preferred: "GPU" | "CPU" = hasWebGL2() ? "GPU" : "CPU"
 
-    const create = async (delegate: "GPU" | "CPU") =>
+    const create = async (
+      delegate: "GPU" | "CPU",
+      assetPath: string,
+    ) =>
       vision.PoseLandmarker.createFromOptions(fileset, {
-        baseOptions: { modelAssetPath, delegate },
+        baseOptions: { modelAssetPath: assetPath, delegate },
         runningMode: "VIDEO",
         numPoses: 1,
-        minPoseDetectionConfidence: 0.5,
-        minPosePresenceConfidence: 0.5,
-        minTrackingConfidence: 0.5,
+        minPoseDetectionConfidence: 0.55,
+        minPosePresenceConfidence: 0.55,
+        minTrackingConfidence: 0.55,
       })
 
+    const tryCreate = async (delegate: "GPU" | "CPU") => {
+      try {
+        return {
+          landmarker: await create(delegate, modelAssetPath),
+          variant: modelVariant,
+        }
+      } catch (error) {
+        if (modelVariant === "lite") {
+          throw error
+        }
+        return {
+          landmarker: await create(delegate, hasLocalLite ? LOCAL_LITE_MODEL : CDN_LITE_MODEL),
+          variant: "lite" as const,
+        }
+      }
+    }
+
     try {
-      const landmarker = await create(preferred)
+      const created = await tryCreate(preferred)
       return {
-        landmarker,
+        landmarker: created.landmarker,
         status: {
           modelSource,
+          modelVariant: created.variant,
           delegate: preferred,
         } satisfies DetectorStatus,
       }
     } catch (error) {
       if (preferred !== "GPU") throw error
-      const landmarker = await create("CPU")
+      const created = await tryCreate("CPU")
       return {
-        landmarker,
+        landmarker: created.landmarker,
         status: {
           modelSource,
+          modelVariant: created.variant,
           delegate: "CPU",
         } satisfies DetectorStatus,
       }

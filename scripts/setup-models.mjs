@@ -7,9 +7,16 @@ import { fileURLToPath } from "node:url"
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..")
 const wasmSrc = path.join(root, "node_modules/@mediapipe/tasks-vision/wasm")
 const wasmDest = path.join(root, "public/models/wasm")
-const modelDest = path.join(root, "public/models/pose_landmarker_lite.task")
-const modelUrl =
-  "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task"
+const models = [
+  {
+    dest: path.join(root, "public/models/pose_landmarker_full.task"),
+    url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/1/pose_landmarker_full.task",
+  },
+  {
+    dest: path.join(root, "public/models/pose_landmarker_lite.task"),
+    url: "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task",
+  },
+]
 
 const wasmFiles = [
   "vision_wasm_internal.js",
@@ -23,9 +30,12 @@ for (const file of wasmFiles) {
   await copyFile(path.join(wasmSrc, file), path.join(wasmDest, file))
 }
 
-const response = await fetch(modelUrl)
-if (!response.ok || !response.body) {
-  throw new Error(`Failed to download pose model: ${response.status}`)
+for (const model of models) {
+  const response = await fetch(model.url)
+  if (!response.ok || !response.body) {
+    throw new Error(`Failed to download pose model: ${response.status}`)
+  }
+  await pipeline(response.body, createWriteStream(model.dest))
 }
-await pipeline(response.body, createWriteStream(modelDest))
-console.log("MediaPipe WASM and pose model are ready in public/models/")
+
+console.log("MediaPipe WASM and pose models are ready in public/models/")

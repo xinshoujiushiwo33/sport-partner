@@ -76,6 +76,8 @@ const START_DESCENT = 150
 const PARALLEL_KNEE = 100
 const BOTTOM_KNEE = 108
 const LOCKOUT_KNEE = 155
+const CALIBRATION_MS = 1600
+const CALIBRATION_FRAMES = 12
 
 function emptyMetrics(): FrameMetrics {
   return {
@@ -254,6 +256,13 @@ export class SquatCoach {
   private lastKnee = 180
   private heelBaseline: number | null = null
   private heelSamples: number[] = []
+  private smoothedKnee: number | null = null
+  private pendingPhase: SquatPhase | null = null
+  private pendingPhaseFrames = 0
+  private heldCue: LiveCue | null = null
+  private heldCueFrames = 0
+  private calibrationStartedAt: number | null = null
+  private lastUpdateAt = 0
 
   constructor(view: CameraView) {
     this.view = view
@@ -263,6 +272,10 @@ export class SquatCoach {
     if (this.view === view) return
     this.view = view
     this.reset(false)
+  }
+
+  getReps(): RepRecord[] {
+    return this.reps
   }
 
   reset(keepReps = false) {
@@ -275,10 +288,18 @@ export class SquatCoach {
     this.lastKnee = 180
     this.heelBaseline = null
     this.heelSamples = []
+    this.smoothedKnee = null
+    this.pendingPhase = null
+    this.pendingPhaseFrames = 0
+    this.heldCue = null
+    this.heldCueFrames = 0
+    this.calibrationStartedAt = null
+    this.lastUpdateAt = 0
     if (!keepReps) this.reps = []
   }
 
-  update(landmarks: Landmark[] | null): SquatFrameResult {
+  update(landmarks: Landmark[] | null, timeMs = this.lastUpdateAt + 33): SquatFrameResult {
+    this.lastUpdateAt = timeMs
     if (!landmarks || landmarks.length < 33) {
       this.phase = this.calibrated ? "ready" : "searching"
       return this.snapshot(false, null, [
@@ -316,17 +337,23 @@ export class SquatCoach {
       })
     }
 
+    metrics.kneeAngle = this.smoothKnee(metrics.kneeAngle)
+
     if (!this.calibrated) {
       const standing = metrics.kneeAngle >= STANDING_KNEE && metrics.torsoLean < 18
       if (standing) {
         this.calibrationFrames += 1
+        this.calibrationStartedAt ??= timeMs
         this.phase = "calibrating"
         if (metrics.heelLift !== null) this.heelSamples.push(metrics.heelLift)
       } else {
         this.calibrationFrames = Math.max(0, this.calibrationFrames - 1)
+        if (this.calibrationFrames === 0) this.calibrationStartedAt = null
         this.phase = "searching"
       }
-      if (this.calibrationFrames >= 18) {
+      const stoodLongEnough =
+        this.calibrationStartedAt !== null && timeMs - this.calibrationStartedAt >= CALIBRATION_MS
+      if (this.calibrationFrames >= CALIBRATION_FRAMES && stoodLongEnough) {
         this.calibrated = true
         this.phase = "ready"
         if (this.heelSamples.length > 0) {
@@ -347,7 +374,57 @@ export class SquatCoach {
     this.advancePhase(metrics)
     this.collectIssues(metrics)
     const checks = this.buildChecks(metrics, this.phase)
-    return this.snapshot(true, metrics, checks, this.pickCue(metrics, checks))
+    return this.snapshot(true, metrics, checks, this.stabilizeCue(this.pickCue(metrics, checks)))
+  }
+
+  private smoothKnee(knee: number): number {
+    this.smoothedKnee =
+      this.smoothedKnee === null ? knee : this.smoothedKnee * 0.62 + knee * 0.38
+    return this.smoothedKnee
+  }
+
+  private requestPhase(next: SquatPhase, framesNeeded = 3) {
+    if (next === this.phase) {
+      this.pendingPhase = null
+      this.pendingPhaseFrames = 0
+      return false
+    }
+    if (this.pendingPhase !== next) {
+      this.pendingPhase = next
+      this.pendingPhaseFrames = 1
+      return false
+    }
+    this.pendingPhaseFrames += 1
+    if (this.pendingPhaseFrames < framesNeeded) return false
+    this.phase = next
+    this.pendingPhase = null
+    this.pendingPhaseFrames = 0
+    return true
+  }
+
+  private stabilizeCue(cue: LiveCue): LiveCue {
+    if (!this.heldCue || cue.id === "ascend" || cue.id === "descend" || cue.id === "ready") {
+      this.heldCue = cue
+      this.heldCueFrames = 0
+      return cue
+    }
+    if (cue.id === this.heldCue.id) {
+      this.heldCue = cue
+      this.heldCueFrames = 0
+      return cue
+    }
+    if (cue.tone === "error" && this.heldCue.tone !== "error") {
+      this.heldCue = cue
+      this.heldCueFrames = 0
+      return cue
+    }
+    this.heldCueFrames += 1
+    if (this.heldCueFrames >= 8) {
+      this.heldCue = cue
+      this.heldCueFrames = 0
+      return cue
+    }
+    return this.heldCue
   }
 
   private advancePhase(metrics: FrameMetrics) {
@@ -358,16 +435,15 @@ export class SquatCoach {
     }
 
     if (this.phase === "ready" || this.phase === "calibrating") {
-      if (knee < START_DESCENT) this.phase = "descending"
-      else this.phase = "ready"
+      if (knee < START_DESCENT) this.requestPhase("descending")
+      else this.requestPhase("ready", 2)
     } else if (this.phase === "descending") {
-      if (knee <= BOTTOM_KNEE || knee > this.lastKnee + 3) this.phase = "bottom"
+      if (knee <= BOTTOM_KNEE || knee > this.lastKnee + 3) this.requestPhase("bottom")
     } else if (this.phase === "bottom") {
-      if (knee > this.minKnee + 8) this.phase = "ascending"
+      if (knee > this.minKnee + 8) this.requestPhase("ascending")
     } else if (this.phase === "ascending") {
-      if (knee >= LOCKOUT_KNEE) {
+      if (knee >= LOCKOUT_KNEE && this.requestPhase("ready")) {
         this.finishRep()
-        this.phase = "ready"
       }
     }
     this.lastKnee = knee
@@ -453,7 +529,7 @@ export class SquatCoach {
         ? "info"
         : metrics.kneeAngle <= PARALLEL_KNEE || metrics.depthRatio <= 0.04
           ? "good"
-          : phase === "bottom" || phase === "ascending"
+          : phase === "bottom"
             ? "warning"
             : "info",
       detail:
@@ -524,7 +600,14 @@ export class SquatCoach {
             : "再蹲低一点，大腿接近平行地面。",
       }
     }
-    return { id: "ascend", tone: "info", text: "向上站起，膝盖保持对准脚尖。" }
+    return {
+      id: "ascend",
+      tone: "info",
+      text:
+        this.view === "front"
+          ? "向上站起，膝盖保持对准脚尖。"
+          : "向上站起，脚跟踩实，躯干保持稳定。",
+    }
   }
 
   private heelLifted(metrics: FrameMetrics): boolean {
@@ -542,7 +625,13 @@ export class SquatCoach {
     return {
       phase: this.phase,
       calibrated: this.calibrated,
-      calibrationProgress: clamp(this.calibrationFrames / 18, 0, 1),
+      calibrationProgress: clamp(
+        this.calibrationStartedAt === null
+          ? 0
+          : (this.lastUpdateAt - this.calibrationStartedAt) / CALIBRATION_MS,
+        0,
+        1,
+      ),
       bodyVisible,
       metrics: metrics ?? (bodyVisible ? emptyMetrics() : null),
       checks,

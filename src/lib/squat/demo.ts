@@ -14,7 +14,8 @@ export function demoSquatLandmarks(
   view: CameraView,
   fault: boolean,
 ): Landmark[] {
-  const cycle = (timeMs / 2800) % 1
+  const standMs = 2200
+  const cycle = timeMs < standMs ? 0 : ((timeMs - standMs) / 2800) % 1
   const depth = cycle < 0.5 ? cycle / 0.5 : 1 - (cycle - 0.5) / 0.5
   const pose = blankPose()
   const kneeCave = fault ? depth * 0.045 : 0
