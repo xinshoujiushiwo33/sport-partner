@@ -511,7 +511,7 @@ export function SquatStudio() {
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
             <p className="text-xs tracking-[0.24em] text-emerald-300/80">LIVE FORM COACH</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">蹲准</h1>
+            <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">健身搭子</h1>
             <p className="mt-1 max-w-2xl text-sm text-emerald-100/70">
               打开摄像头做深蹲或肩上推举，系统在本地对照标准动作，即时提示并语音纠正。训练记录保存在这台设备上，画面不会上传。
             </p>
