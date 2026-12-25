@@ -659,7 +659,7 @@ function cueText(id: string, view: CameraView): string {
   }
 }
 
-export function averageScore(reps: RepRecord[]): number | null {
+export function averageScore(reps: Array<{ score: number }>): number | null {
   if (reps.length === 0) return null
   return Math.round(reps.reduce((sum, rep) => sum + rep.score, 0) / reps.length)
 }

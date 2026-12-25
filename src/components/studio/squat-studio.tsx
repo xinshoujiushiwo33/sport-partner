@@ -31,6 +31,7 @@ import {
   deleteSession,
   loadSessions,
   saveSession,
+  type ExerciseId,
   type TrainingSession,
 } from "@/lib/history/sessions"
 import { getPoseLandmarker, toLandmarks, type DetectorStatus } from "@/lib/pose/detector"
@@ -38,8 +39,15 @@ import { mirrorLandmarks } from "@/lib/pose/geometry"
 import { PoseStabilizer, type TrackingQuality } from "@/lib/pose/stabilize"
 import type { CameraView, Landmark } from "@/lib/pose/types"
 import {
+  OverheadPressCoach,
+  type PressFrameResult,
+} from "@/lib/press/analyze"
+import { demoPressLandmarks } from "@/lib/press/demo"
+import { buildPressGhost } from "@/lib/press/ghost"
+import {
   averageScore,
   SquatCoach,
+  type CueTone,
   type SquatFrameResult,
 } from "@/lib/squat/analyze"
 import { demoSquatLandmarks } from "@/lib/squat/demo"
@@ -52,14 +60,24 @@ import {
 import { drawPoseScene } from "./pose-canvas"
 
 type SessionMode = "idle" | "camera" | "demo"
+type StudioFrame = SquatFrameResult | PressFrameResult
 
-const PHASE_LABEL: Record<SquatFrameResult["phase"], string> = {
+const SQUAT_PHASE_LABEL: Record<SquatFrameResult["phase"], string> = {
   searching: "寻找人体",
   calibrating: "标定站姿",
   ready: "准备",
   descending: "下蹲",
   bottom: "底部",
   ascending: "站起",
+}
+
+const PRESS_PHASE_LABEL: Record<PressFrameResult["phase"], string> = {
+  searching: "寻找人体",
+  calibrating: "标定架铃",
+  ready: "准备",
+  pressing: "上推",
+  lockout: "锁定",
+  lowering: "下放",
 }
 
 const QUALITY_LABEL: Record<TrackingQuality, string> = {
@@ -69,7 +87,7 @@ const QUALITY_LABEL: Record<TrackingQuality, string> = {
   stable: "识别稳定",
 }
 
-function cueClass(tone: SquatFrameResult["cue"]["tone"]): string {
+function cueClass(tone: CueTone): string {
   if (tone === "error") return "border-rose-400/40 bg-rose-500/15 text-rose-50"
   if (tone === "warning") return "border-amber-400/40 bg-amber-500/15 text-amber-50"
   if (tone === "good") return "border-emerald-400/40 bg-emerald-500/15 text-emerald-50"
@@ -88,7 +106,8 @@ function formatSessionTime(iso: string): string {
 export function SquatStudio() {
   const videoRef = useRef<HTMLVideoElement | null>(null)
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const coachRef = useRef(new SquatCoach("front"))
+  const squatCoachRef = useRef(new SquatCoach("front"))
+  const pressCoachRef = useRef(new OverheadPressCoach("front"))
   const stabilizerRef = useRef(new PoseStabilizer())
   const voiceRef = useRef(new CoachVoice())
   const landmarksRef = useRef<Landmark[] | null>(null)
@@ -97,6 +116,7 @@ export function SquatStudio() {
   const lastVideoTimeRef = useRef(-1)
   const modeRef = useRef<SessionMode>("idle")
   const viewRef = useRef<CameraView>("front")
+  const exerciseRef = useRef<ExerciseId>("squat")
   const mirrorRef = useRef(true)
   const pausedRef = useRef(false)
   const demoFaultRef = useRef(false)
@@ -107,6 +127,7 @@ export function SquatStudio() {
   const lastCalibratedRef = useRef(false)
 
   const [mode, setMode] = useState<SessionMode>("idle")
+  const [exercise, setExercise] = useState<ExerciseId>("squat")
   const [view, setView] = useState<CameraView>("front")
   const [mirror, setMirror] = useState(true)
   const [paused, setPaused] = useState(false)
@@ -121,12 +142,15 @@ export function SquatStudio() {
   const [trackingQuality, setTrackingQuality] = useState<TrackingQuality>("lost")
   const [history, setHistory] = useState<TrainingSession[]>([])
   const [saveNotice, setSaveNotice] = useState<string | null>(null)
-  const [frame, setFrame] = useState<SquatFrameResult>(() =>
+  const [frame, setFrame] = useState<StudioFrame>(() =>
     new SquatCoach("front").update(null),
   )
 
+  const activeCoach = () =>
+    exerciseRef.current === "overhead-press" ? pressCoachRef.current : squatCoachRef.current
+
   const persistCurrentSet = useCallback(() => {
-    const reps = coachRef.current.getReps()
+    const reps = activeCoach().getReps()
     if (modeRef.current === "idle" || reps.length === 0 || !sessionStartedAtRef.current) {
       return false
     }
@@ -134,6 +158,7 @@ export function SquatStudio() {
     if (sessionMode !== "camera" && sessionMode !== "demo") return false
     const session = buildSession({
       startedAt: sessionStartedAtRef.current,
+      exercise: exerciseRef.current,
       view: viewRef.current,
       mode: sessionMode,
       reps,
@@ -152,12 +177,31 @@ export function SquatStudio() {
     if (viewRef.current === view) return
     persistCurrentSet()
     viewRef.current = view
-    coachRef.current.setView(view)
+    squatCoachRef.current.setView(view)
+    pressCoachRef.current.setView(view)
     stabilizerRef.current.reset()
     lastSpokenRepRef.current = 0
     lastCalibratedRef.current = false
     sessionStartedAtRef.current = new Date().toISOString()
   }, [persistCurrentSet, view])
+  useEffect(() => {
+    if (exerciseRef.current === exercise) return
+    persistCurrentSet()
+    exerciseRef.current = exercise
+    window.localStorage.setItem("squat-cue.exercise", exercise)
+    squatCoachRef.current.reset()
+    pressCoachRef.current.reset()
+    stabilizerRef.current.reset()
+    lastSpokenRepRef.current = 0
+    lastCalibratedRef.current = false
+    sessionStartedAtRef.current = new Date().toISOString()
+    demoStartedAtRef.current = performance.now()
+    setFrame(
+      exercise === "overhead-press"
+        ? pressCoachRef.current.update(landmarksRef.current, performance.now())
+        : squatCoachRef.current.update(landmarksRef.current, performance.now()),
+    )
+  }, [exercise, persistCurrentSet])
   useEffect(() => {
     mirrorRef.current = mirror
   }, [mirror])
@@ -173,6 +217,10 @@ export function SquatStudio() {
       setVoiceEnabled(enabled)
       voiceRef.current.setEnabled(enabled)
       setHistory(loadSessions())
+      const storedExercise = window.localStorage.getItem("squat-cue.exercise")
+      if (storedExercise === "squat" || storedExercise === "overhead-press") {
+        setExercise(storedExercise)
+      }
     })
     return () => window.cancelAnimationFrame(frameId)
   }, [])
@@ -203,7 +251,8 @@ export function SquatStudio() {
           },
         })
         persistCurrentSet()
-        coachRef.current.reset()
+        squatCoachRef.current.reset()
+        pressCoachRef.current.reset()
         stopCamera()
         streamRef.current = stream
         const video = videoRef.current
@@ -214,7 +263,8 @@ export function SquatStudio() {
           setDetectorStatus(status)
           setModelState("ready")
         })
-        coachRef.current.reset()
+        squatCoachRef.current.reset()
+        pressCoachRef.current.reset()
         stabilizerRef.current.reset()
         landmarksRef.current = null
         sessionStartedAtRef.current = new Date().toISOString()
@@ -254,7 +304,8 @@ export function SquatStudio() {
       setDetectorStatus(null)
       setModelState("ready")
     }
-    coachRef.current.reset()
+    squatCoachRef.current.reset()
+    pressCoachRef.current.reset()
     stabilizerRef.current.reset()
     landmarksRef.current = null
     demoStartedAtRef.current = performance.now()
@@ -308,11 +359,18 @@ export function SquatStudio() {
           let shouldAnalyze = modeRef.current !== "camera"
           let quality: TrackingQuality = "stable"
           if (modeRef.current === "demo") {
-            nextLandmarks = demoSquatLandmarks(
-              now - demoStartedAtRef.current,
-              viewRef.current,
-              demoFaultRef.current,
-            )
+            nextLandmarks =
+              exerciseRef.current === "overhead-press"
+                ? demoPressLandmarks(
+                    now - demoStartedAtRef.current,
+                    viewRef.current,
+                    demoFaultRef.current,
+                  )
+                : demoSquatLandmarks(
+                    now - demoStartedAtRef.current,
+                    viewRef.current,
+                    demoFaultRef.current,
+                  )
           } else if (modeRef.current === "camera" && videoRef.current) {
             const video = videoRef.current
             if (video.currentTime !== lastVideoTimeRef.current && video.readyState >= 2) {
@@ -351,14 +409,19 @@ export function SquatStudio() {
               : { landmarks: nextLandmarks, quality: nextLandmarks ? "stable" : "lost" }
           quality = stabilized.quality as TrackingQuality
           landmarksRef.current = stabilized.landmarks
-          const analysis = coachRef.current.update(stabilized.landmarks, now)
+          const analysis =
+            exerciseRef.current === "overhead-press"
+              ? pressCoachRef.current.update(stabilized.landmarks, now)
+              : squatCoachRef.current.update(stabilized.landmarks, now)
           const ghost =
             stabilized.landmarks && analysis.metrics
-              ? buildStandardGhost(
-                  stabilized.landmarks,
-                  viewRef.current,
-                  analysis.metrics.kneeAngle,
-                )
+              ? exerciseRef.current === "overhead-press"
+                ? buildPressGhost(stabilized.landmarks, viewRef.current)
+                : buildStandardGhost(
+                    stabilized.landmarks,
+                    viewRef.current,
+                    "kneeAngle" in analysis.metrics ? analysis.metrics.kneeAngle : 160,
+                  )
               : null
 
           drawPoseScene(canvas, {
@@ -397,7 +460,10 @@ export function SquatStudio() {
     if (mode === "idle" || paused) return
     if (frame.calibrated && !lastCalibratedRef.current) {
       lastCalibratedRef.current = true
-      voiceRef.current.speak("标定完成，可以开始下蹲。", { force: true })
+      voiceRef.current.speak(
+        exercise === "overhead-press" ? "标定完成，可以开始推举。" : "标定完成，可以开始下蹲。",
+        { force: true },
+      )
     }
     if (frame.reps.length > lastSpokenRepRef.current) {
       const rep = frame.reps[frame.reps.length - 1]
@@ -413,9 +479,19 @@ export function SquatStudio() {
       lastSpokenCueRef.current = frame.cue.text
       voiceRef.current.speak(frame.cue.text)
     }
-  }, [frame, mode, paused])
+  }, [exercise, frame, mode, paused])
 
   const score = averageScore(frame.reps)
+  const phaseLabel =
+    exercise === "overhead-press"
+      ? PRESS_PHASE_LABEL[frame.phase as PressFrameResult["phase"]]
+      : SQUAT_PHASE_LABEL[frame.phase as SquatFrameResult["phase"]]
+  const liveMetric =
+    frame.metrics && "elbowAngle" in frame.metrics
+      ? Math.round(frame.metrics.elbowAngle)
+      : frame.metrics && "kneeAngle" in frame.metrics
+        ? Math.round(frame.metrics.kneeAngle)
+        : null
   const lastRep = frame.reps.at(-1)
   const canControl = mode !== "idle"
 
@@ -434,14 +510,14 @@ export function SquatStudio() {
       <header className="border-b border-white/10 px-4 py-4 sm:px-6">
         <div className="mx-auto flex w-full max-w-7xl flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
           <div>
-            <p className="text-xs tracking-[0.24em] text-emerald-300/80">LIVE SQUAT COACH</p>
+            <p className="text-xs tracking-[0.24em] text-emerald-300/80">LIVE FORM COACH</p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight sm:text-3xl">蹲准</h1>
             <p className="mt-1 max-w-2xl text-sm text-emerald-100/70">
-              打开摄像头做深蹲，系统在本地对照标准动作，即时提示并语音纠正。训练记录保存在这台设备上，画面不会上传。
+              打开摄像头做深蹲或肩上推举，系统在本地对照标准动作，即时提示并语音纠正。训练记录保存在这台设备上，画面不会上传。
             </p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <Badge variant="secondary">深蹲</Badge>
+            <Badge variant="secondary">{exercise === "overhead-press" ? "肩上推举" : "深蹲"}</Badge>
             <Badge variant="outline">本地推理</Badge>
             {detectorStatus ? (
               <Badge variant="outline">
@@ -458,7 +534,7 @@ export function SquatStudio() {
             <video ref={videoRef} className="hidden" playsInline muted />
             <canvas ref={canvasRef} className="h-full w-full" />
             <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3">
-              <Badge className="bg-black/55 text-emerald-50">{PHASE_LABEL[frame.phase]}</Badge>
+              <Badge className="bg-black/55 text-emerald-50">{phaseLabel}</Badge>
               <div className="flex flex-col items-end gap-2">
                 <Badge className="bg-black/55 text-emerald-50">
                   {mode === "demo" ? "演示模式" : mode === "camera" ? "实时摄像头" : "未开始"}
@@ -478,7 +554,9 @@ export function SquatStudio() {
                 <div className="max-w-md text-center">
                   <p className="text-lg font-medium">把手机或电脑放到能拍到全身的位置</p>
                   <p className="mt-2 text-sm text-emerald-100/70">
-                    正面适合看膝盖是否内扣，侧面适合看下蹲深度和躯干前倾。开始后先站直两秒完成标定。
+                    {exercise === "overhead-press"
+                      ? "正面适合看左右是否同时推起，侧面适合看轨迹和腰部是否反弓。开始后先举到肩前完成标定。"
+                      : "正面适合看膝盖是否内扣，侧面适合看下蹲深度和躯干前倾。开始后先站直两秒完成标定。"}
                   </p>
                 </div>
               </div>
@@ -507,11 +585,12 @@ export function SquatStudio() {
               disabled={!canControl || frame.reps.length === 0}
               onClick={() => {
                 if (!persistCurrentSet()) return
-                coachRef.current.reset()
+                squatCoachRef.current.reset()
+                pressCoachRef.current.reset()
                 stabilizerRef.current.reset()
                 lastSpokenRepRef.current = 0
                 lastCalibratedRef.current = false
-                setFrame(coachRef.current.update(landmarksRef.current, performance.now()))
+                setFrame(activeCoach().update(landmarksRef.current, performance.now()))
               }}
             >
               <Save data-icon="inline-start" />
@@ -521,13 +600,14 @@ export function SquatStudio() {
               variant="outline"
               disabled={!canControl}
               onClick={() => {
-                coachRef.current.reset()
+                squatCoachRef.current.reset()
+                pressCoachRef.current.reset()
                 stabilizerRef.current.reset()
                 lastSpokenRepRef.current = 0
                 lastCalibratedRef.current = false
                 sessionStartedAtRef.current = new Date().toISOString()
                 setSaveNotice(null)
-                setFrame(coachRef.current.update(landmarksRef.current, performance.now()))
+                setFrame(activeCoach().update(landmarksRef.current, performance.now()))
               }}
             >
               <RotateCcw data-icon="inline-start" />
@@ -598,9 +678,31 @@ export function SquatStudio() {
         <aside className="flex flex-col gap-4">
           <Card className="bg-[#0d1c16] text-emerald-50 ring-white/10">
             <CardHeader>
+              <CardTitle>训练动作</CardTitle>
+              <CardDescription className="text-emerald-100/65">
+                切换后会重新标定，未保存的本组会先写入历史。
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Tabs
+                value={exercise}
+                onValueChange={(value) => {
+                  if (value === "squat" || value === "overhead-press") setExercise(value)
+                }}
+              >
+                <TabsList className="w-full">
+                  <TabsTrigger value="squat">深蹲</TabsTrigger>
+                  <TabsTrigger value="overhead-press">肩上推举</TabsTrigger>
+                </TabsList>
+              </Tabs>
+            </CardContent>
+          </Card>
+
+          <Card className="bg-[#0d1c16] text-emerald-50 ring-white/10">
+            <CardHeader>
               <CardTitle>拍摄视角</CardTitle>
               <CardDescription className="text-emerald-100/65">
-                切换后会重新标定站姿。
+                切换后会重新标定。
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -616,9 +718,13 @@ export function SquatStudio() {
                 </TabsList>
               </Tabs>
               <p className="mt-3 text-sm text-emerald-100/70">
-                {view === "front"
-                  ? "正面重点检查膝盖内扣、左右对称和站距。"
-                  : "侧面重点检查下蹲深度、躯干前倾和脚跟是否离地。"}
+                {exercise === "overhead-press"
+                  ? view === "front"
+                    ? "正面重点检查左右是否同时推起、肘部位置和手臂锁定。"
+                    : "侧面重点检查推举轨迹、腰部反弓和手臂锁定。"
+                  : view === "front"
+                    ? "正面重点检查膝盖内扣、左右对称和站距。"
+                    : "侧面重点检查下蹲深度、躯干前倾和脚跟是否离地。"}
               </p>
             </CardContent>
           </Card>
@@ -627,7 +733,11 @@ export function SquatStudio() {
             <CardHeader>
               <CardTitle>本组进度</CardTitle>
               <CardDescription className="text-emerald-100/65">
-                {frame.calibrated ? "标定完成，开始计数。" : "站直后自动标定。"}
+                {frame.calibrated
+                  ? "标定完成，开始计数。"
+                  : exercise === "overhead-press"
+                    ? "举到肩前后自动标定。"
+                    : "站直后自动标定。"}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
@@ -642,14 +752,18 @@ export function SquatStudio() {
                 </div>
                 <div className="rounded-xl bg-white/5 px-2 py-3">
                   <div className="text-2xl font-semibold">
-                    {frame.metrics ? Math.round(frame.metrics.kneeAngle) : "—"}
+                    {liveMetric ?? "—"}
                   </div>
-                  <div className="text-xs text-emerald-100/60">膝角</div>
+                  <div className="text-xs text-emerald-100/60">
+                    {exercise === "overhead-press" ? "肘角" : "膝角"}
+                  </div>
                 </div>
               </div>
               {!frame.calibrated ? (
                 <Progress value={Math.round(frame.calibrationProgress * 100)}>
-                  <span className="text-xs text-emerald-100/70">站姿标定</span>
+                  <span className="text-xs text-emerald-100/70">
+                    {exercise === "overhead-press" ? "架铃标定" : "站姿标定"}
+                  </span>
                 </Progress>
               ) : null}
               <div className="space-y-2">
@@ -689,13 +803,17 @@ export function SquatStudio() {
             <CardHeader>
               <CardTitle>动作记录</CardTitle>
               <CardDescription className="text-emerald-100/65">
-                蓝色虚线是当前相位的标准深蹲对照。
+                {exercise === "overhead-press"
+                  ? "蓝色虚线是当前相位的标准推举对照。"
+                  : "蓝色虚线是当前相位的标准深蹲对照。"}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-3">
               {frame.reps.length === 0 ? (
                 <p className="text-sm text-emerald-100/65">
-                  完成一次完整下蹲并站直后，这里会记录得分和问题。
+                  {exercise === "overhead-press"
+                    ? "完成一次推起并放回肩前后，这里会记录得分和问题。"
+                    : "完成一次完整下蹲并站直后，这里会记录得分和问题。"}
                 </p>
               ) : (
                 <ul className="space-y-2">
@@ -721,8 +839,9 @@ export function SquatStudio() {
               )}
               {lastRep ? (
                 <p className="text-xs text-emerald-100/60">
-                  最近一次最低膝角 {Math.round(lastRep.minKneeAngle)}°
-                  {lastRep.reachedParallel ? "，深度达到平行。" : "，深度还不够。"}
+                  {"maxElbowAngle" in lastRep
+                    ? `最近一次最大肘角 ${Math.round(lastRep.maxElbowAngle)}°${lastRep.lockedOut ? "，手臂已经锁定。" : "，手臂还没完全伸直。"}`
+                    : `最近一次最低膝角 ${Math.round(lastRep.minKneeAngle)}°${lastRep.reachedParallel ? "，深度达到平行。" : "，深度还不够。"}`}
                 </p>
               ) : null}
               {summaryIssues.length > 0 ? (
@@ -754,6 +873,7 @@ export function SquatStudio() {
                         <span>{session.averageScore ?? "—"} 分</span>
                       </div>
                       <p className="mt-1 text-xs text-emerald-100/65">
+                        {session.exercise === "overhead-press" ? "肩上推举" : "深蹲"} ·{" "}
                         {session.view === "front" ? "正面" : "侧面"} · {session.reps.length} 次
                         {session.mode === "demo" ? " · 演示" : ""}
                         {session.topIssue ? ` · ${session.topIssue}` : " · 动作稳定"}

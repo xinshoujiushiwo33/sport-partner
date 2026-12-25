@@ -1,15 +1,22 @@
 import type { CameraView } from "@/lib/pose/types"
-import { averageScore, type RepRecord } from "@/lib/squat/analyze"
 
 export type SessionMode = "camera" | "demo"
+export type ExerciseId = "squat" | "overhead-press"
+
+export type SessionRep = {
+  index: number
+  score: number
+  issues: string[]
+}
 
 export type TrainingSession = {
   id: string
   startedAt: string
   endedAt: string
+  exercise: ExerciseId
   view: CameraView
   mode: SessionMode
-  reps: RepRecord[]
+  reps: SessionRep[]
   averageScore: number | null
   topIssue: string | null
 }
@@ -28,7 +35,9 @@ export function loadSessions(): TrainingSession[] {
     if (!raw) return []
     const parsed: unknown = JSON.parse(raw)
     if (!Array.isArray(parsed)) return []
-    return parsed.filter(isTrainingSession)
+    return parsed
+      .filter(isTrainingSession)
+      .map((session) => normalizeSession(session as TrainingSession))
   } catch {
     return []
   }
@@ -60,9 +69,10 @@ export function clearSessions(): TrainingSession[] {
 
 export function buildSession(params: {
   startedAt: string
+  exercise: ExerciseId
   view: CameraView
   mode: SessionMode
-  reps: RepRecord[]
+  reps: SessionRep[]
 }): TrainingSession | null {
   if (params.reps.length === 0) return null
   const counts = new Map<string, number>()
@@ -72,14 +82,18 @@ export function buildSession(params: {
     }
   }
   const topIssue = [...counts.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
+  const averageScore = Math.round(
+    params.reps.reduce((sum, rep) => sum + rep.score, 0) / params.reps.length,
+  )
   return {
     id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     startedAt: params.startedAt,
     endedAt: new Date().toISOString(),
+    exercise: params.exercise,
     view: params.view,
     mode: params.mode,
     reps: params.reps,
-    averageScore: averageScore(params.reps),
+    averageScore,
     topIssue,
   }
 }
@@ -95,4 +109,11 @@ function isTrainingSession(value: unknown): value is TrainingSession {
     (record.mode === "camera" || record.mode === "demo") &&
     Array.isArray(record.reps)
   )
+}
+
+function normalizeSession(session: TrainingSession): TrainingSession {
+  return {
+    ...session,
+    exercise: session.exercise === "overhead-press" ? "overhead-press" : "squat",
+  }
 }

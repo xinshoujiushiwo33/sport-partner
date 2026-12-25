@@ -9,9 +9,9 @@ const notoSansSC = Noto_Sans_SC({
 })
 
 export const metadata: Metadata = {
-  title: "蹲准 · 实时深蹲纠正",
+  title: "蹲准 · 实时动作纠正",
   description:
-    "用摄像头采集深蹲动作，在本地与标准动作对照，即时提示膝盖、深度、躯干和脚跟问题。",
+    "用摄像头采集深蹲和肩上推举，在本地与标准动作对照，即时提示并保存训练记录。",
 }
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
