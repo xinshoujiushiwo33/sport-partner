@@ -36,19 +36,48 @@ type BuddyStyle = {
   gender?: BuddyGender
 }
 
-type BuddyPalette = {
+type Palette = {
   skin: string
+  skinLight: string
+  skinShadow: string
   hair: string
+  hairLight: string
   jersey: string
+  jerseyLight: string
+  jerseyShadow: string
   bottoms: string
+  bottomsLight: string
   shoe: string
-  trim: string
+  shoeDark: string
+  lip: string
+  brow: string
+  eye: string
 }
 
-type PaintMode = "ink" | "fill"
+type Figure = {
+  joints: BuddyJoints
+  gender: BuddyGender
+  view: "front" | "side"
+  side: "left" | "right"
+  facing: 1 | -1
+  scale: number
+  ghost: boolean
+  tone: CueTone
+  palette: Palette
+}
 
-const INK = "#071428"
-const OUTLINE = 4.2
+type BodyMetrics = {
+  shoulderHalf: number
+  chestHalf: number
+  waistHalf: number
+  hipHalf: number
+  upperArm: number
+  forearm: number
+  thigh: number
+  calf: number
+  neck: number
+  head: number
+}
 
 function visiblePoint(
   landmarks: Landmark[],
@@ -129,7 +158,27 @@ function midpoint(a: Point | null, b: Point | null): Point | null {
   return a ?? b
 }
 
-function pickSide(joints: BuddyJoints): "left" | "right" | "both" {
+function distance(a: Point, b: Point): number {
+  return Math.hypot(a.x - b.x, a.y - b.y)
+}
+
+function lerp(a: Point, b: Point, t: number): Point {
+  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+}
+
+function clonePoint(point: Point | null): Point | null {
+  return point ? { x: point.x, y: point.y } : null
+}
+
+function sidePoint(
+  joints: BuddyJoints,
+  side: "left" | "right",
+  part: "Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle" | "Heel" | "Foot",
+): Point | null {
+  return joints[`${side}${part}`]
+}
+
+function pickView(joints: BuddyJoints): { view: "front" | "side"; side: "left" | "right" } {
   const leftCount = [
     joints.leftShoulder,
     joints.leftHip,
@@ -148,572 +197,994 @@ function pickSide(joints: BuddyJoints): "left" | "right" | "both" {
     joints.leftShoulder && joints.rightShoulder
       ? distance(joints.leftShoulder, joints.rightShoulder)
       : 0
-  if (shoulderWidth >= 18 && leftCount >= 3 && rightCount >= 3) return "both"
-  return leftCount >= rightCount ? "left" : "right"
+  const shoulderMid = midpoint(joints.leftShoulder, joints.rightShoulder)
+  const hipMid = midpoint(joints.leftHip, joints.rightHip)
+  const torsoLength = shoulderMid && hipMid ? distance(shoulderMid, hipMid) : 0
+  if (shoulderWidth >= Math.max(22, torsoLength * 0.28) && leftCount >= 3 && rightCount >= 3) {
+    return { view: "front", side: "left" }
+  }
+  return { view: "side", side: leftCount >= rightCount ? "left" : "right" }
 }
 
-function sidePoint(
-  joints: BuddyJoints,
-  side: "left" | "right",
-  part: "Shoulder" | "Elbow" | "Wrist" | "Hip" | "Knee" | "Ankle" | "Heel" | "Foot",
-): Point | null {
-  const key = `${side}${part}` as keyof BuddyJoints
-  return joints[key]
-}
-
-function distance(a: Point, b: Point): number {
-  return Math.hypot(a.x - b.x, a.y - b.y)
-}
-
-function lerp(a: Point, b: Point, t: number): Point {
-  return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
-}
-
-function paletteFor(gender: BuddyGender, style: BuddyStyle): BuddyPalette {
-  const ghost = style.variant === "ghost"
+function paletteFor(gender: BuddyGender, ghost: boolean): Palette {
   if (ghost) {
     return {
-      skin: "rgba(138, 220, 255, 0.4)",
-      hair: "rgba(62, 198, 255, 0.58)",
-      jersey: "rgba(62, 198, 255, 0.36)",
-      bottoms: "rgba(62, 198, 255, 0.32)",
-      shoe: "rgba(138, 220, 255, 0.48)",
-      trim: "rgba(186, 236, 255, 0.7)",
+      skin: "rgba(138, 220, 255, 0.42)",
+      skinLight: "rgba(186, 236, 255, 0.5)",
+      skinShadow: "rgba(62, 198, 255, 0.38)",
+      hair: "rgba(62, 198, 255, 0.62)",
+      hairLight: "rgba(138, 220, 255, 0.5)",
+      jersey: "rgba(62, 198, 255, 0.4)",
+      jerseyLight: "rgba(138, 220, 255, 0.46)",
+      jerseyShadow: "rgba(32, 140, 210, 0.4)",
+      bottoms: "rgba(62, 198, 255, 0.36)",
+      bottomsLight: "rgba(138, 220, 255, 0.4)",
+      shoe: "rgba(186, 236, 255, 0.5)",
+      shoeDark: "rgba(62, 198, 255, 0.45)",
+      lip: "rgba(186, 236, 255, 0.7)",
+      brow: "rgba(62, 198, 255, 0.7)",
+      eye: "rgba(32, 140, 210, 0.7)",
     }
   }
   if (gender === "female") {
     return {
-      skin: "#e2b08a",
-      hair: "#241612",
-      jersey: "#1c4a46",
-      bottoms: "#17202c",
+      skin: "#c99272",
+      skinLight: "#ebc0a0",
+      skinShadow: "#9a6248",
+      hair: "#1c120e",
+      hairLight: "#4a3228",
+      jersey: "#163f3c",
+      jerseyLight: "#2f736c",
+      jerseyShadow: "#0c2826",
+      bottoms: "#141a22",
+      bottomsLight: "#2c3848",
       shoe: "#f3efe8",
-      trim: "#c9a27a",
+      shoeDark: "#a89f94",
+      lip: "#8d4548",
+      brow: "#241610",
+      eye: "#3a2a22",
     }
   }
   return {
-    skin: "#d2a078",
-    hair: "#1a120e",
-    jersey: "#1e2a3c",
-    bottoms: "#15202e",
-    shoe: "#ece7de",
-    trim: "#b89572",
+    skin: "#be7d5c",
+    skinLight: "#e0b08c",
+    skinShadow: "#8c5438",
+    hair: "#120e0c",
+    hairLight: "#3a2a22",
+    jersey: "#182230",
+    jerseyLight: "#3a516c",
+    jerseyShadow: "#0c1218",
+    bottoms: "#10161e",
+    bottomsLight: "#2a3646",
+    shoe: "#f3efe8",
+    shoeDark: "#a89f94",
+    lip: "#6a4036",
+    brow: "#16100c",
+    eye: "#241810",
   }
 }
 
-function paintColor(mode: PaintMode, fill: string, ghost: boolean): string {
-  if (mode === "ink") return ghost ? "#8adcff" : INK
-  return fill
+function metricsFor(figure: Figure): BodyMetrics {
+  const male = figure.gender === "male"
+  const scale = figure.scale
+  return {
+    shoulderHalf: male ? scale * 0.52 : scale * 0.42,
+    chestHalf: male ? scale * 0.46 : scale * 0.36,
+    waistHalf: male ? scale * 0.26 : scale * 0.2,
+    hipHalf: male ? scale * 0.32 : scale * 0.38,
+    upperArm: male ? scale * 0.2 : scale * 0.155,
+    forearm: male ? scale * 0.145 : scale * 0.118,
+    thigh: male ? scale * 0.2 : scale * 0.186,
+    calf: male ? scale * 0.138 : scale * 0.124,
+    neck: male ? scale * 0.118 : scale * 0.096,
+    head: male ? scale * 0.236 : scale * 0.23,
+  }
 }
 
-function fillCircle(
-  ctx: CanvasRenderingContext2D,
-  point: Point,
-  radius: number,
-  color: string,
-) {
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.arc(point.x, point.y, Math.max(0.5, radius), 0, Math.PI * 2)
-  ctx.fill()
-}
-
-function fillTaperedLimb(
-  ctx: CanvasRenderingContext2D,
-  from: Point,
-  to: Point,
-  fromRadius: number,
-  toRadius: number,
-  color: string,
-) {
+function limbAxis(from: Point, to: Point) {
   const dx = to.x - from.x
   const dy = to.y - from.y
   const length = Math.hypot(dx, dy)
-  if (length < 0.6) {
-    fillCircle(ctx, from, Math.max(fromRadius, toRadius), color)
+  if (length < 0.6) return { dx: 0, dy: 1, length: 0.6, nx: 1, ny: 0 }
+  return { dx, dy, length, nx: -dy / length, ny: dx / length }
+}
+
+function facingNormal(from: Point, to: Point, facing: 1 | -1, side: "front" | "back"): Point {
+  const axis = limbAxis(from, to)
+  const forward = axis.nx * facing >= 0 ? { x: axis.nx, y: axis.ny } : { x: -axis.nx, y: -axis.ny }
+  return side === "front" ? forward : { x: -forward.x, y: -forward.y }
+}
+
+function shift(point: Point, normal: Point, amount: number): Point {
+  return { x: point.x + normal.x * amount, y: point.y + normal.y * amount }
+}
+
+function densify(points: Point[], radii: number[], steps = 6): { points: Point[]; radii: number[] } {
+  const nextPoints: Point[] = []
+  const nextRadii: number[] = []
+  for (let index = 0; index < points.length - 1; index += 1) {
+    for (let step = 0; step < steps; step += 1) {
+      const t = step / steps
+      nextPoints.push(lerp(points[index], points[index + 1], t))
+      nextRadii.push(radii[index] + (radii[index + 1] - radii[index]) * t)
+    }
+  }
+  nextPoints.push(points[points.length - 1])
+  nextRadii.push(radii[radii.length - 1])
+  return { points: nextPoints, radii: nextRadii }
+}
+
+function ribbonNormals(points: Point[]): Point[] {
+  return points.map((_, index) => {
+    const prev = points[Math.max(0, index - 1)]
+    const next = points[Math.min(points.length - 1, index + 1)]
+    const dx = next.x - prev.x
+    const dy = next.y - prev.y
+    const length = Math.hypot(dx, dy) || 1
+    return { x: -dy / length, y: dx / length }
+  })
+}
+
+function paintVolume(
+  ctx: CanvasRenderingContext2D,
+  base: string,
+  light: string,
+  shadow: string,
+  ghost: boolean,
+  from: Point,
+  to: Point,
+) {
+  if (ghost) {
+    ctx.fillStyle = base
+    ctx.fill()
     return
   }
-  const nx = -dy / length
-  const ny = dx / length
-  const startAngle = Math.atan2(ny, nx)
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.moveTo(from.x + nx * fromRadius, from.y + ny * fromRadius)
-  ctx.lineTo(to.x + nx * toRadius, to.y + ny * toRadius)
-  ctx.arc(to.x, to.y, Math.max(0.5, toRadius), startAngle, startAngle + Math.PI)
-  ctx.lineTo(from.x - nx * fromRadius, from.y - ny * fromRadius)
-  ctx.arc(from.x, from.y, Math.max(0.5, fromRadius), startAngle + Math.PI, startAngle + Math.PI * 2)
-  ctx.closePath()
+  const axis = limbAxis(from, to)
+  const span = Math.max(18, axis.length * 0.35)
+  const gradient = ctx.createLinearGradient(
+    from.x + axis.nx * span,
+    from.y + axis.ny * span,
+    from.x - axis.nx * span,
+    from.y - axis.ny * span,
+  )
+  gradient.addColorStop(0, light)
+  gradient.addColorStop(0.38, base)
+  gradient.addColorStop(1, shadow)
+  ctx.fillStyle = gradient
   ctx.fill()
 }
 
-function headAnchor(joints: BuddyJoints, scale: number): Point | null {
-  const shoulderMid = midpoint(joints.leftShoulder, joints.rightShoulder)
-  return joints.nose ?? (shoulderMid
-    ? { x: shoulderMid.x, y: shoulderMid.y - scale * 0.78 }
-    : null)
+/** Smooth tapered limb with elliptical ends so joints do not read as separate circles. */
+function fillLimb(
+  ctx: CanvasRenderingContext2D,
+  rawPoints: Point[],
+  rawRadii: number[],
+  base: string,
+  light: string,
+  shadow: string,
+  ghost: boolean,
+) {
+  if (rawPoints.length < 2) return
+  const { points, radii } = densify(rawPoints, rawRadii)
+  const normals = ribbonNormals(points)
+  const start = points[0]
+  const end = points[points.length - 1]
+  const startAxis = limbAxis(points[0], points[1])
+  const endAxis = limbAxis(points[points.length - 2], points[points.length - 1])
+
+  ctx.beginPath()
+  ctx.moveTo(start.x + normals[0].x * radii[0], start.y + normals[0].y * radii[0])
+  for (let index = 1; index < points.length; index += 1) {
+    const prev = points[index - 1]
+    const current = points[index]
+    ctx.quadraticCurveTo(
+      prev.x + normals[index - 1].x * radii[index - 1],
+      prev.y + normals[index - 1].y * radii[index - 1],
+      (prev.x + current.x) / 2 + ((normals[index - 1].x + normals[index].x) / 2) * ((radii[index - 1] + radii[index]) / 2),
+      (prev.y + current.y) / 2 + ((normals[index - 1].y + normals[index].y) / 2) * ((radii[index - 1] + radii[index]) / 2),
+    )
+  }
+  ctx.lineTo(
+    end.x + normals[normals.length - 1].x * radii[radii.length - 1],
+    end.y + normals[normals.length - 1].y * radii[radii.length - 1],
+  )
+  ctx.quadraticCurveTo(
+    end.x + (endAxis.dx / endAxis.length) * radii[radii.length - 1] * 0.72,
+    end.y + (endAxis.dy / endAxis.length) * radii[radii.length - 1] * 0.72,
+    end.x - normals[normals.length - 1].x * radii[radii.length - 1],
+    end.y - normals[normals.length - 1].y * radii[radii.length - 1],
+  )
+  for (let index = points.length - 1; index > 0; index -= 1) {
+    const current = points[index]
+    const prev = points[index - 1]
+    ctx.quadraticCurveTo(
+      current.x - normals[index].x * radii[index],
+      current.y - normals[index].y * radii[index],
+      (current.x + prev.x) / 2 - ((normals[index].x + normals[index - 1].x) / 2) * ((radii[index] + radii[index - 1]) / 2),
+      (current.y + prev.y) / 2 - ((normals[index].y + normals[index - 1].y) / 2) * ((radii[index] + radii[index - 1]) / 2),
+    )
+  }
+  ctx.lineTo(start.x - normals[0].x * radii[0], start.y - normals[0].y * radii[0])
+  ctx.quadraticCurveTo(
+    start.x - (startAxis.dx / startAxis.length) * radii[0] * 0.55,
+    start.y - (startAxis.dy / startAxis.length) * radii[0] * 0.55,
+    start.x + normals[0].x * radii[0],
+    start.y + normals[0].y * radii[0],
+  )
+  ctx.closePath()
+  paintVolume(ctx, base, light, shadow, ghost, start, end)
+
+  if (!ghost) {
+    ctx.save()
+    ctx.clip()
+    ctx.strokeStyle = light
+    ctx.globalAlpha = 0.22
+    ctx.lineWidth = Math.max(1.2, radii[0] * 0.22)
+    ctx.lineCap = "round"
+    ctx.beginPath()
+    ctx.moveTo(start.x + normals[0].x * radii[0] * 0.32, start.y + normals[0].y * radii[0] * 0.32)
+    for (let index = 1; index < points.length; index += 1) {
+      ctx.lineTo(points[index].x + normals[index].x * radii[index] * 0.32, points[index].y + normals[index].y * radii[index] * 0.32)
+    }
+    ctx.stroke()
+    ctx.restore()
+  }
 }
 
-/** Front-view squat landmarks can place the knee on the hip line. Drop the drawn knee so the bend stays readable. */
+function traceSmooth(ctx: CanvasRenderingContext2D, points: Point[], close: boolean) {
+  if (points.length < 2) return
+  ctx.beginPath()
+  ctx.moveTo(points[0].x, points[0].y)
+  if (points.length === 2) {
+    ctx.lineTo(points[1].x, points[1].y)
+  } else {
+    for (let index = 1; index < points.length - 1; index += 1) {
+      const current = points[index]
+      const next = points[index + 1]
+      ctx.quadraticCurveTo(current.x, current.y, (current.x + next.x) / 2, (current.y + next.y) / 2)
+    }
+    const last = points[points.length - 1]
+    ctx.lineTo(last.x, last.y)
+  }
+  if (close) ctx.closePath()
+}
+
+/**
+ * Demo squat joints can place the knee on the hip line.
+ * Drop and open the drawn knee so thighs and shins stay readable.
+ */
 function readableKnee(
   hip: Point | null,
   knee: Point | null,
   ankle: Point | null,
   scale: number,
+  view: "front" | "side",
+  side: "left" | "right",
+  facing: 1 | -1,
 ): Point | null {
   if (!knee) return null
   if (!hip) return knee
+  const next = { x: knee.x, y: knee.y }
   const drop = knee.y - hip.y
-  const minDrop = scale * 0.36
-  if (drop >= minDrop) return knee
-  const span = ankle ? Math.max(ankle.y - hip.y, minDrop) : minDrop * 1.6
-  const target = hip.y + Math.min(span * 0.46, minDrop + scale * 0.12)
-  return { x: knee.x, y: Math.max(knee.y, target) }
-}
-
-function drawHairMass(
-  ctx: CanvasRenderingContext2D,
-  gender: BuddyGender,
-  radius: number,
-  color: string,
-  view: "left" | "right" | "both",
-  grow: number,
-) {
-  ctx.fillStyle = color
-  if (gender === "female") {
-    ctx.beginPath()
-    ctx.ellipse(0, radius * 0.08, radius * 1.12 + grow, radius * 1.28 + grow, 0, 0, Math.PI * 2)
-    ctx.fill()
-    const side = view === "right" ? 1 : -1
-    ctx.beginPath()
-    ctx.ellipse(
-      side * radius * 0.92,
-      radius * 0.72,
-      radius * 0.34 + grow,
-      radius * 1.05 + grow,
-      side * 0.18,
-      0,
-      Math.PI * 2,
-    )
-    ctx.fill()
-  } else {
-    ctx.beginPath()
-    ctx.ellipse(0, -radius * 0.22, radius * 1.04 + grow, radius * 0.86 + grow, 0, Math.PI, Math.PI * 2)
-    ctx.fill()
-    ctx.beginPath()
-    ctx.ellipse(0, -radius * 0.04, radius * 1.0 + grow, radius * 0.62 + grow, 0, Math.PI * 1.02, Math.PI * 1.98)
-    ctx.fill()
+  const minDrop = scale * (view === "front" ? 1.02 : 1.05)
+  if (drop < scale * 0.55) {
+    const room = ankle ? Math.max(ankle.y - hip.y, minDrop * 1.2) : minDrop * 1.6
+    next.y = hip.y + Math.min(Math.max(minDrop, room * 0.5), room * 0.64)
   }
+  if (view === "front" && drop < scale * 0.78) {
+    const outward = side === "left" ? -1 : 1
+    next.x = hip.x + outward * Math.max(Math.abs(knee.x - hip.x), scale * 0.54)
+  }
+  if (view === "side" && drop < scale * 0.7) {
+    next.x = hip.x + facing * Math.max((knee.x - hip.x) * facing, scale * 0.56)
+  }
+  return next
 }
 
-function drawShoeMass(
+function prepareJoints(joints: BuddyJoints, figure: Omit<Figure, "joints">): BuddyJoints {
+  const next: BuddyJoints = {
+    nose: clonePoint(joints.nose),
+    leftShoulder: clonePoint(joints.leftShoulder),
+    rightShoulder: clonePoint(joints.rightShoulder),
+    leftElbow: clonePoint(joints.leftElbow),
+    rightElbow: clonePoint(joints.rightElbow),
+    leftWrist: clonePoint(joints.leftWrist),
+    rightWrist: clonePoint(joints.rightWrist),
+    leftHip: clonePoint(joints.leftHip),
+    rightHip: clonePoint(joints.rightHip),
+    leftKnee: clonePoint(joints.leftKnee),
+    rightKnee: clonePoint(joints.rightKnee),
+    leftAnkle: clonePoint(joints.leftAnkle),
+    rightAnkle: clonePoint(joints.rightAnkle),
+    leftHeel: clonePoint(joints.leftHeel),
+    rightHeel: clonePoint(joints.rightHeel),
+    leftFoot: clonePoint(joints.leftFoot),
+    rightFoot: clonePoint(joints.rightFoot),
+  }
+  const sides: Array<"left" | "right"> = figure.view === "front" ? ["left", "right"] : [figure.side]
+  for (const side of sides) {
+    const knee = readableKnee(
+      sidePoint(next, side, "Hip"),
+      sidePoint(next, side, "Knee"),
+      sidePoint(next, side, "Ankle"),
+      figure.scale,
+      figure.view,
+      side,
+      figure.facing,
+    )
+    if (side === "left") next.leftKnee = knee
+    else next.rightKnee = knee
+  }
+  return next
+}
+
+function headAnchor(joints: BuddyJoints, scale: number): Point | null {
+  const shoulderMid = midpoint(joints.leftShoulder, joints.rightShoulder)
+  if (joints.nose) return { x: joints.nose.x, y: joints.nose.y + scale * 0.09 }
+  return shoulderMid ? { x: shoulderMid.x, y: shoulderMid.y - scale * 0.52 } : null
+}
+
+function facingFromJoints(joints: BuddyJoints, side: "left" | "right"): 1 | -1 {
+  const shoulder = sidePoint(joints, side, "Shoulder")
+  const heel = sidePoint(joints, side, "Heel")
+  const foot = sidePoint(joints, side, "Foot")
+  if (heel && foot && Math.abs(foot.x - heel.x) > 2) return foot.x >= heel.x ? 1 : -1
+  if (joints.nose && shoulder) return joints.nose.x >= shoulder.x ? 1 : -1
+  return 1
+}
+
+function drawShoe(
   ctx: CanvasRenderingContext2D,
   ankle: Point | null,
   heel: Point | null,
   foot: Point | null,
-  scale: number,
-  color: string,
-  grow: number,
+  figure: Figure,
 ) {
   const origin = ankle ?? heel ?? foot
   if (!origin) return
-  const tip = foot ?? ankle ?? origin
-  const back = heel ?? ankle ?? origin
-  const radius = scale * 0.1 + grow
-  fillTaperedLimb(ctx, back, tip, radius * 0.92, radius, color)
-  fillCircle(ctx, origin, radius * 0.95, color)
+  const tip = foot ?? origin
+  const back = heel ?? origin
+  const dx = tip.x - back.x
+  const length = Math.hypot(dx, tip.y - back.y)
+  const dirX = length > 1 ? dx / length : figure.facing
+  const heelPoint = {
+    x: origin.x - dirX * figure.scale * 0.12,
+    y: origin.y + figure.scale * 0.03,
+  }
+  const toePoint = {
+    x: origin.x + dirX * figure.scale * 0.32,
+    y: origin.y + figure.scale * 0.048,
+  }
+  fillLimb(
+    ctx,
+    [heelPoint, lerp(heelPoint, toePoint, 0.55), toePoint],
+    [figure.scale * 0.07, figure.scale * 0.082, figure.scale * 0.055],
+    figure.palette.shoe,
+    "#ffffff",
+    figure.palette.shoeDark,
+    figure.ghost,
+  )
 }
 
-function drawTorsoMass(
-  ctx: CanvasRenderingContext2D,
-  leftShoulder: Point,
-  rightShoulder: Point,
-  leftHip: Point,
-  rightHip: Point,
-  scale: number,
-  gender: BuddyGender,
-  view: "left" | "right" | "both",
-  color: string,
-  grow: number,
-) {
-  const sideBoost = view === "both" ? 0 : scale * 0.5
-  const shoulderWiden =
-    (gender === "male" ? scale * 0.28 : scale * 0.2) + sideBoost + grow
-  const waistWiden =
-    (gender === "male" ? scale * 0.15 : scale * 0.1) + sideBoost * 0.72 + grow
-  const hipWiden =
-    (gender === "male" ? scale * 0.17 : scale * 0.22) + sideBoost * 0.82 + grow
-  const chestY = (leftShoulder.y + rightShoulder.y) / 2 + scale * 0.2
-  const waistY = (leftHip.y + rightHip.y) / 2 - scale * 0.1
-
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.moveTo(leftShoulder.x - shoulderWiden, leftShoulder.y + scale * 0.01)
-  ctx.quadraticCurveTo(
-    (leftShoulder.x + rightShoulder.x) / 2,
-    Math.min(leftShoulder.y, rightShoulder.y) - scale * 0.02 - grow,
-    rightShoulder.x + shoulderWiden,
-    rightShoulder.y + scale * 0.01,
+function drawHand(ctx: CanvasRenderingContext2D, elbow: Point, wrist: Point, figure: Figure) {
+  const axis = limbAxis(elbow, wrist)
+  const palm = {
+    x: wrist.x + (axis.dx / axis.length) * figure.scale * 0.12,
+    y: wrist.y + (axis.dy / axis.length) * figure.scale * 0.12,
+  }
+  const metrics = metricsFor(figure)
+  fillLimb(
+    ctx,
+    [wrist, palm],
+    [metrics.forearm * 0.9, metrics.forearm * 0.64],
+    figure.palette.skin,
+    figure.palette.skinLight,
+    figure.palette.skinShadow,
+    figure.ghost,
   )
-  ctx.quadraticCurveTo(
-    rightShoulder.x + shoulderWiden * 0.9,
-    chestY,
-    rightHip.x + waistWiden,
-    waistY,
+  const thumb = {
+    x: palm.x + axis.nx * figure.scale * 0.05,
+    y: palm.y + axis.ny * figure.scale * 0.05,
+  }
+  fillLimb(
+    ctx,
+    [lerp(wrist, palm, 0.28), thumb],
+    [metrics.forearm * 0.26, metrics.forearm * 0.18],
+    figure.palette.skin,
+    figure.palette.skinLight,
+    figure.palette.skinShadow,
+    figure.ghost,
   )
-  ctx.quadraticCurveTo(
-    rightHip.x + hipWiden,
-    rightHip.y - scale * 0.04,
-    rightHip.x + hipWiden * 0.72,
-    rightHip.y - scale * 0.01,
-  )
-  ctx.quadraticCurveTo(
-    (leftHip.x + rightHip.x) / 2,
-    Math.max(leftHip.y, rightHip.y) + scale * 0.01,
-    leftHip.x - hipWiden * 0.72,
-    leftHip.y - scale * 0.01,
-  )
-  ctx.quadraticCurveTo(
-    leftHip.x - hipWiden,
-    leftHip.y - scale * 0.04,
-    leftHip.x - waistWiden,
-    waistY,
-  )
-  ctx.quadraticCurveTo(
-    leftShoulder.x - shoulderWiden * 0.9,
-    chestY,
-    leftShoulder.x - shoulderWiden,
-    leftShoulder.y + scale * 0.01,
-  )
-  ctx.closePath()
-  ctx.fill()
 }
 
-function drawBottomsMass(
-  ctx: CanvasRenderingContext2D,
-  leftHip: Point,
-  rightHip: Point,
-  scale: number,
-  gender: BuddyGender,
-  view: "left" | "right" | "both",
-  color: string,
-  grow: number,
-) {
-  const widen = (view === "both" ? scale * 0.2 : scale * 0.3) + grow
-  const drop = (gender === "female" ? scale * 0.2 : scale * 0.18) + grow
-  ctx.fillStyle = color
-  ctx.beginPath()
-  ctx.moveTo(leftHip.x - widen, leftHip.y - scale * 0.04)
-  ctx.lineTo(rightHip.x + widen, rightHip.y - scale * 0.04)
-  ctx.quadraticCurveTo(
-    rightHip.x + widen * 0.9,
-    rightHip.y + drop * 0.7,
-    rightHip.x + widen * 0.62,
-    rightHip.y + drop,
-  )
-  ctx.quadraticCurveTo(
-    (leftHip.x + rightHip.x) / 2,
-    rightHip.y + drop + scale * 0.03,
-    leftHip.x - widen * 0.62,
-    leftHip.y + drop,
-  )
-  ctx.quadraticCurveTo(
-    leftHip.x - widen * 0.9,
-    leftHip.y + drop * 0.7,
-    leftHip.x - widen,
-    leftHip.y - scale * 0.04,
-  )
-  ctx.closePath()
-  ctx.fill()
-}
-
-function drawArms(
-  ctx: CanvasRenderingContext2D,
-  joints: BuddyJoints,
-  sides: Array<"left" | "right">,
-  scale: number,
-  palette: BuddyPalette,
-  mode: PaintMode,
-  ghost: boolean,
-  grow: number,
-) {
-  for (const side of sides) {
-    const shoulder = sidePoint(joints, side, "Shoulder")
-    const elbow = sidePoint(joints, side, "Elbow")
-    const wrist = sidePoint(joints, side, "Wrist")
-    if (shoulder) {
-      fillCircle(ctx, shoulder, scale * 0.13 + grow, paintColor(mode, palette.jersey, ghost))
+function armRoot(figure: Figure, side: "left" | "right", shoulder: Point): Point {
+  if (figure.view === "front") {
+    const outward = side === "left" ? -1 : 1
+    return {
+      x: shoulder.x + outward * figure.scale * 0.02,
+      y: shoulder.y + figure.scale * 0.03,
     }
-    if (shoulder && elbow) {
-      fillTaperedLimb(
-        ctx,
-        shoulder,
-        elbow,
-        scale * 0.12 + grow,
-        scale * 0.095 + grow,
-        paintColor(mode, palette.skin, ghost),
-      )
-    }
-    if (elbow && wrist) {
-      fillTaperedLimb(
-        ctx,
-        elbow,
-        wrist,
-        scale * 0.092 + grow,
-        scale * 0.074 + grow,
-        paintColor(mode, palette.skin, ghost),
-      )
-    }
-    if (wrist) {
-      fillCircle(ctx, wrist, scale * 0.072 + grow, paintColor(mode, palette.skin, ghost))
-    }
+  }
+  return {
+    x: shoulder.x + figure.facing * figure.scale * 0.02,
+    y: shoulder.y + figure.scale * 0.04,
   }
 }
 
-function drawLegs(
-  ctx: CanvasRenderingContext2D,
-  joints: BuddyJoints,
-  sides: Array<"left" | "right">,
-  scale: number,
-  palette: BuddyPalette,
-  mode: PaintMode,
-  ghost: boolean,
-  grow: number,
-  layer: "under" | "over",
-) {
-  for (const side of sides) {
-    const hip = sidePoint(joints, side, "Hip")
-    const rawKnee = sidePoint(joints, side, "Knee")
-    const ankle = sidePoint(joints, side, "Ankle")
-    const knee = readableKnee(hip, rawKnee, ankle, scale)
-    const thighStart = hip && knee && layer === "over" ? lerp(hip, knee, 0.18) : hip
-    if (thighStart && knee) {
-      fillTaperedLimb(
-        ctx,
-        thighStart,
-        knee,
-        scale * 0.155 + grow,
-        scale * 0.125 + grow,
-        paintColor(mode, palette.skin, ghost),
-      )
-    }
-    if (knee && ankle) {
-      fillTaperedLimb(
-        ctx,
-        knee,
-        ankle,
-        scale * 0.115 + grow,
-        scale * 0.09 + grow,
-        paintColor(mode, palette.skin, ghost),
-      )
-    }
-    drawShoeMass(
+function drawArm(ctx: CanvasRenderingContext2D, figure: Figure, side: "left" | "right", from = 0) {
+  const { joints, palette, ghost } = figure
+  const metrics = metricsFor(figure)
+  const shoulder = sidePoint(joints, side, "Shoulder")
+  const elbow = sidePoint(joints, side, "Elbow")
+  const wrist = sidePoint(joints, side, "Wrist")
+  if (!shoulder || !elbow) return
+
+  const root = armRoot(figure, side, shoulder)
+  const sleeveEnd = lerp(root, elbow, 0.34)
+  const start = from > 0 ? lerp(root, elbow, from) : root
+  const sideBoost = figure.view === "side" ? 1.38 : 1
+
+  // Upper arm is the shirt sleeve, so the shoulder reads as one piece with the torso.
+  if (from < 0.2) {
+    fillLimb(
       ctx,
-      ankle,
-      sidePoint(joints, side, "Heel"),
-      sidePoint(joints, side, "Foot"),
-      scale,
-      paintColor(mode, palette.shoe, ghost),
-      grow,
+      [lerp(shoulder, root, 0.15), root, sleeveEnd],
+      [
+        metrics.upperArm * 1.22 * sideBoost,
+        metrics.upperArm * 1.14 * sideBoost,
+        metrics.upperArm * 1.02 * sideBoost,
+      ],
+      palette.jersey,
+      palette.jerseyLight,
+      palette.jerseyShadow,
+      ghost,
     )
   }
+
+  const skinStart = from > 0.34 ? start : sleeveEnd
+  const points = wrist
+    ? [skinStart, lerp(skinStart, elbow, 0.5), elbow, lerp(elbow, wrist, 0.52), wrist]
+    : [skinStart, lerp(skinStart, elbow, 0.5), elbow]
+  const radii = wrist
+    ? [
+        metrics.upperArm * 0.98 * sideBoost,
+        metrics.upperArm * 0.92 * sideBoost,
+        metrics.upperArm * 0.82 * sideBoost,
+        metrics.forearm * 1.02 * sideBoost,
+        metrics.forearm * 0.74 * sideBoost,
+      ]
+    : [metrics.upperArm * 0.98 * sideBoost, metrics.upperArm * 0.92 * sideBoost, metrics.upperArm * 0.82 * sideBoost]
+  fillLimb(ctx, points, radii, palette.skin, palette.skinLight, palette.skinShadow, ghost)
+  if (wrist) drawHand(ctx, elbow, wrist, figure)
 }
 
-function drawBodyPass(
-  ctx: CanvasRenderingContext2D,
-  joints: BuddyJoints,
-  gender: BuddyGender,
-  view: "left" | "right" | "both",
-  scale: number,
-  palette: BuddyPalette,
-  mode: PaintMode,
-  ghost: boolean,
-) {
-  const grow = (mode === "ink" ? OUTLINE : 0) + (ghost ? 2.6 : 0)
-  const sides: Array<"left" | "right"> = view === "both" ? ["left", "right"] : [view]
+function drawLeg(ctx: CanvasRenderingContext2D, figure: Figure, side: "left" | "right") {
+  const { joints, palette, ghost } = figure
+  const metrics = metricsFor(figure)
+  const hip = sidePoint(joints, side, "Hip")
+  const knee = sidePoint(joints, side, "Knee")
+  const ankle = sidePoint(joints, side, "Ankle")
+  if (!hip || !knee) return
+
+  const start = lerp(hip, knee, 0.04)
+  const thighMid = lerp(start, knee, 0.46)
+  const points = ankle
+    ? [start, thighMid, knee, lerp(knee, ankle, 0.36), lerp(knee, ankle, 0.7), ankle]
+    : [start, thighMid, knee]
+  const radii = ankle
+    ? [
+        metrics.thigh * 1.08,
+        metrics.thigh,
+        metrics.thigh * 0.76,
+        metrics.calf * 1.12,
+        metrics.calf * 0.88,
+        metrics.calf * 0.66,
+      ]
+    : [metrics.thigh * 1.08, metrics.thigh, metrics.thigh * 0.76]
+  fillLimb(ctx, points, radii, palette.skin, palette.skinLight, palette.skinShadow, ghost)
+  drawShoe(ctx, ankle, sidePoint(joints, side, "Heel"), sidePoint(joints, side, "Foot"), figure)
+}
+
+function frontTorsoFrame(figure: Figure) {
+  const { joints, scale, gender } = figure
   const leftShoulder = joints.leftShoulder ?? joints.rightShoulder
   const rightShoulder = joints.rightShoulder ?? joints.leftShoulder
   const leftHip = joints.leftHip ?? joints.rightHip
   const rightHip = joints.rightHip ?? joints.leftHip
-  const shoulderMid = midpoint(joints.leftShoulder, joints.rightShoulder)
-  const head = headAnchor(joints, scale)
-  const radius = scale * 0.4
+  if (!leftShoulder || !rightShoulder || !leftHip || !rightHip) return null
 
-  if (head) {
-    ctx.save()
-    ctx.translate(head.x, head.y - radius * 0.06)
-    drawHairMass(ctx, gender, radius, paintColor(mode, palette.hair, ghost), view, grow)
-    ctx.restore()
-  }
-
-  drawLegs(ctx, joints, sides, scale, palette, mode, ghost, grow, "under")
-
-  if (leftShoulder && rightShoulder && leftHip && rightHip) {
-    drawTorsoMass(
-      ctx,
-      leftShoulder,
-      rightShoulder,
-      leftHip,
-      rightHip,
-      scale,
-      gender,
-      view,
-      paintColor(mode, palette.jersey, ghost),
-      grow,
-    )
-  }
-  if (leftHip && rightHip) {
-    drawBottomsMass(
-      ctx,
-      leftHip,
-      rightHip,
-      scale,
-      gender,
-      view,
-      paintColor(mode, palette.bottoms, ghost),
-      grow,
-    )
-  }
-
-  // Redraw thighs, knees, and shins over the kit so a deep squat still reads as bent legs.
-  drawLegs(ctx, joints, sides, scale, palette, mode, ghost, grow, "over")
-  drawArms(ctx, joints, sides, scale, palette, mode, ghost, grow)
-
-  if (shoulderMid && head) {
-    fillTaperedLimb(
-      ctx,
-      { x: shoulderMid.x, y: shoulderMid.y + scale * 0.01 },
-      { x: head.x, y: head.y + radius * 0.62 },
-      scale * 0.1 + grow,
-      scale * 0.09 + grow,
-      paintColor(mode, palette.skin, ghost),
-    )
-  }
-
-  if (head) {
-    ctx.save()
-    ctx.translate(head.x, head.y - radius * 0.06)
-    ctx.fillStyle = paintColor(mode, palette.skin, ghost)
-    ctx.beginPath()
-    ctx.ellipse(0, radius * 0.06, radius * 0.86 + grow, radius * 1.12 + grow, 0, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-  }
-
-  if (mode === "fill" && !ghost && leftShoulder && rightShoulder) {
-    const neck = midpoint(leftShoulder, rightShoulder)
-    if (neck) {
-      ctx.fillStyle = palette.skin
-      ctx.beginPath()
-      ctx.ellipse(neck.x, neck.y + scale * 0.08, scale * 0.11, scale * 0.07, 0, 0, Math.PI * 2)
-      ctx.fill()
-    }
+  const leftX = Math.min(leftShoulder.x, rightShoulder.x)
+  const rightX = Math.max(leftShoulder.x, rightShoulder.x)
+  const shoulderY = (leftShoulder.y + rightShoulder.y) / 2
+  const hipY = (leftHip.y + rightHip.y) / 2
+  const cx = (leftX + rightX) / 2
+  const hipCx = (leftHip.x + rightHip.x) / 2
+  const metrics = metricsFor(figure)
+  const shoulderHalf = Math.max((rightX - leftX) / 2 + scale * 0.06, metrics.shoulderHalf)
+  const chestHalf = Math.max(shoulderHalf - scale * (gender === "male" ? 0.02 : 0.04), metrics.chestHalf)
+  const waistHalf = Math.min(metrics.waistHalf, chestHalf * (gender === "male" ? 0.58 : 0.54))
+  const hipHalf = Math.max(metrics.hipHalf, waistHalf * (gender === "female" ? 1.52 : 1.16))
+  return {
+    cx,
+    hipCx,
+    shoulderY,
+    hipY,
+    shoulderHalf,
+    chestHalf,
+    waistHalf,
+    hipHalf,
+    chestY: shoulderY + (hipY - shoulderY) * 0.26,
+    waistY: shoulderY + (hipY - shoulderY) * 0.62,
+    hemY: hipY + scale * 0.1,
   }
 }
 
-function drawFace(
-  ctx: CanvasRenderingContext2D,
-  joints: BuddyJoints,
-  scale: number,
-  style: BuddyStyle,
-  gender: BuddyGender,
-  palette: BuddyPalette,
-  view: "left" | "right" | "both",
-) {
+function traceFrontTorso(ctx: CanvasRenderingContext2D, figure: Figure) {
+  const frame = frontTorsoFrame(figure)
+  if (!frame) return false
+  const { scale, gender } = figure
+  const { cx, hipCx, shoulderY, hipY, shoulderHalf, chestHalf, waistHalf, hipHalf, chestY, waistY, hemY } = frame
+  const deltoid = scale * (gender === "male" ? 0.16 : 0.12)
+
+  ctx.beginPath()
+  ctx.moveTo(cx - shoulderHalf - deltoid * 0.35, shoulderY + scale * 0.1)
+  ctx.quadraticCurveTo(cx - shoulderHalf - deltoid, shoulderY + scale * 0.02, cx - shoulderHalf * 0.72, shoulderY - scale * 0.1)
+  ctx.quadraticCurveTo(cx - scale * 0.12, shoulderY - scale * 0.08, cx - scale * 0.08, shoulderY - scale * 0.02)
+  ctx.quadraticCurveTo(cx, shoulderY + scale * 0.04, cx + scale * 0.08, shoulderY - scale * 0.02)
+  ctx.quadraticCurveTo(cx + scale * 0.12, shoulderY - scale * 0.08, cx + shoulderHalf * 0.72, shoulderY - scale * 0.1)
+  ctx.quadraticCurveTo(cx + shoulderHalf + deltoid, shoulderY + scale * 0.02, cx + shoulderHalf + deltoid * 0.35, shoulderY + scale * 0.1)
+  ctx.bezierCurveTo(cx + chestHalf * 1.04, chestY, hipCx + waistHalf * 1.12, waistY, hipCx + hipHalf, hipY)
+  ctx.quadraticCurveTo(hipCx + hipHalf * 0.46, hemY, hipCx, hemY + scale * 0.02)
+  ctx.quadraticCurveTo(hipCx - hipHalf * 0.46, hemY, hipCx - hipHalf, hipY)
+  ctx.bezierCurveTo(hipCx - waistHalf * 1.12, waistY, cx - chestHalf * 1.04, chestY, cx - shoulderHalf - deltoid * 0.35, shoulderY + scale * 0.1)
+  ctx.closePath()
+  return true
+}
+
+function drawFrontJersey(ctx: CanvasRenderingContext2D, figure: Figure) {
+  if (!traceFrontTorso(ctx, figure)) return
+  const frame = frontTorsoFrame(figure)
+  if (!frame) return
+  paintVolume(
+    ctx,
+    figure.palette.jersey,
+    figure.palette.jerseyLight,
+    figure.palette.jerseyShadow,
+    figure.ghost,
+    { x: frame.cx - frame.shoulderHalf, y: frame.shoulderY },
+    { x: frame.cx + frame.hipHalf, y: frame.hemY },
+  )
+
+  if (figure.ghost) return
+  ctx.save()
+  traceFrontTorso(ctx, figure)
+  ctx.clip()
+  const glow = ctx.createRadialGradient(
+    frame.cx - frame.chestHalf * 0.18,
+    frame.chestY,
+    figure.scale * 0.06,
+    frame.cx,
+    frame.chestY,
+    frame.chestHalf * 1.35,
+  )
+  glow.addColorStop(0, "rgba(255,255,255,0.18)")
+  glow.addColorStop(1, "rgba(255,255,255,0)")
+  ctx.fillStyle = glow
+  ctx.fillRect(
+    frame.cx - frame.shoulderHalf - figure.scale * 0.2,
+    frame.shoulderY - figure.scale,
+    frame.shoulderHalf * 2 + figure.scale * 0.4,
+    frame.hemY - frame.shoulderY + figure.scale,
+  )
+  if (figure.gender === "male") {
+    ctx.strokeStyle = "rgba(255,255,255,0.08)"
+    ctx.lineWidth = Math.max(1.2, figure.scale * 0.018)
+    ctx.beginPath()
+    ctx.moveTo(frame.cx, frame.chestY - figure.scale * 0.04)
+    ctx.quadraticCurveTo(frame.cx, frame.waistY, frame.cx, frame.hemY - figure.scale * 0.04)
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
+function outwardNormal(hip: Point, knee: Point, outward: 1 | -1): Point {
+  const axis = limbAxis(hip, knee)
+  if (axis.nx * outward >= 0) return { x: axis.nx, y: axis.ny }
+  return { x: -axis.nx, y: -axis.ny }
+}
+
+function drawFrontShorts(ctx: CanvasRenderingContext2D, figure: Figure) {
+  const { joints, scale, palette, ghost } = figure
+  const leftHip = joints.leftHip ?? joints.rightHip
+  const rightHip = joints.rightHip ?? joints.leftHip
+  const leftKnee = joints.leftKnee ?? leftHip
+  const rightKnee = joints.rightKnee ?? rightHip
+  if (!leftHip || !rightHip || !leftKnee || !rightKnee) return
+
+  const metrics = metricsFor(figure)
+  const leftHem = lerp(leftHip, leftKnee, 0.5)
+  const rightHem = lerp(rightHip, rightKnee, 0.5)
+  const leftOut = outwardNormal(leftHip, leftKnee, -1)
+  const rightOut = outwardNormal(rightHip, rightKnee, 1)
+  const hipY = (leftHip.y + rightHip.y) / 2
+  const midX = (leftHip.x + rightHip.x) / 2
+  const leftOuterHip = shift(leftHip, leftOut, metrics.thigh * 1.02)
+  const rightOuterHip = shift(rightHip, rightOut, metrics.thigh * 1.02)
+  const leftOuterHem = shift(leftHem, leftOut, metrics.thigh * 0.92)
+  const rightOuterHem = shift(rightHem, rightOut, metrics.thigh * 0.92)
+  const leftInnerHem = shift(leftHem, leftOut, -metrics.thigh * 0.7)
+  const rightInnerHem = shift(rightHem, rightOut, -metrics.thigh * 0.7)
+  const crotch = { x: midX, y: hipY + scale * 0.2 }
+
+  ctx.beginPath()
+  ctx.moveTo(leftOuterHip.x, Math.min(leftOuterHip.y, hipY) - scale * 0.02)
+  ctx.quadraticCurveTo(midX, hipY - scale * 0.12, rightOuterHip.x, Math.min(rightOuterHip.y, hipY) - scale * 0.02)
+  ctx.quadraticCurveTo(rightOuterHem.x, (rightOuterHip.y + rightOuterHem.y) / 2, rightOuterHem.x, rightOuterHem.y)
+  ctx.quadraticCurveTo(rightHem.x, rightHem.y + scale * 0.07, rightInnerHem.x, rightInnerHem.y)
+  ctx.quadraticCurveTo((rightInnerHem.x + crotch.x) / 2, crotch.y - scale * 0.02, crotch.x, crotch.y)
+  ctx.quadraticCurveTo((leftInnerHem.x + crotch.x) / 2, crotch.y - scale * 0.02, leftInnerHem.x, leftInnerHem.y)
+  ctx.quadraticCurveTo(leftHem.x, leftHem.y + scale * 0.07, leftOuterHem.x, leftOuterHem.y)
+  ctx.quadraticCurveTo(leftOuterHem.x, (leftOuterHip.y + leftOuterHem.y) / 2, leftOuterHip.x, Math.min(leftOuterHip.y, hipY) - scale * 0.02)
+  ctx.closePath()
+  paintVolume(ctx, palette.bottoms, palette.bottomsLight, palette.bottoms, ghost, leftHip, rightHip)
+}
+
+function drawNeck(ctx: CanvasRenderingContext2D, figure: Figure) {
+  const { joints, scale, palette, ghost, view, facing } = figure
+  const head = headAnchor(joints, scale)
+  const shoulderMid = midpoint(joints.leftShoulder, joints.rightShoulder)
+  if (!head || !shoulderMid) return
+  const metrics = metricsFor(figure)
+  const neckBase =
+    view === "side"
+      ? { x: shoulderMid.x - facing * scale * 0.01, y: shoulderMid.y + scale * 0.01 }
+      : { x: shoulderMid.x, y: shoulderMid.y + scale * 0.01 }
+  fillLimb(
+    ctx,
+    [neckBase, { x: head.x + (view === "side" ? facing * metrics.head * 0.02 : 0), y: head.y + metrics.head * 0.92 }],
+    [metrics.neck * 1.02, metrics.neck * 0.9],
+    palette.skin,
+    palette.skinLight,
+    palette.skinShadow,
+    ghost,
+  )
+}
+
+function drawHead(ctx: CanvasRenderingContext2D, figure: Figure) {
+  const { joints, scale, palette, ghost, gender, view, facing } = figure
   const head = headAnchor(joints, scale)
   if (!head) return
-  const tilt =
-    joints.leftShoulder && joints.rightShoulder
-      ? Math.atan2(
-          joints.rightShoulder.y - joints.leftShoulder.y,
-          joints.rightShoulder.x - joints.leftShoulder.x,
-        )
-      : 0
-  const radius = scale * 0.4
-  const ghost = style.variant === "ghost"
+  const radius = metricsFor(figure).head
+
+  drawNeck(ctx, figure)
 
   ctx.save()
-  ctx.translate(head.x, head.y - radius * 0.06)
-  ctx.rotate(tilt * 0.18)
+  ctx.translate(head.x, head.y)
+  if (view === "side") ctx.scale(facing, 1)
 
   ctx.fillStyle = palette.hair
   if (gender === "female") {
     ctx.beginPath()
-    ctx.ellipse(0, -radius * 0.28, radius * 1.02, radius * 0.72, 0, Math.PI, Math.PI * 2)
-    ctx.fill()
-    ctx.beginPath()
-    ctx.moveTo(-radius * 0.78, radius * 0.02)
-    ctx.quadraticCurveTo(-radius * 0.18, -radius * 0.86, radius * 0.28, -radius * 0.1)
-    ctx.quadraticCurveTo(-radius * 0.06, -radius * 0.32, -radius * 0.78, radius * 0.02)
-    ctx.fill()
-    const side = view === "right" ? 1 : view === "left" ? -1 : 1
-    ctx.beginPath()
-    ctx.ellipse(side * radius * 0.9, radius * 0.62, radius * 0.28, radius * 0.98, side * 0.16, 0, Math.PI * 2)
-    ctx.fill()
-  } else {
-    ctx.beginPath()
-    ctx.ellipse(0, -radius * 0.32, radius * 0.98, radius * 0.56, 0, Math.PI, Math.PI * 2)
-    ctx.fill()
-    ctx.beginPath()
-    ctx.moveTo(-radius * 0.72, -radius * 0.08)
-    ctx.quadraticCurveTo(-radius * 0.1, -radius * 0.7, radius * 0.55, -radius * 0.18)
-    ctx.quadraticCurveTo(radius * 0.1, -radius * 0.38, -radius * 0.72, -radius * 0.08)
+    ctx.ellipse(
+      view === "side" ? -radius * 0.16 : 0,
+      radius * 0.28,
+      radius * (view === "side" ? 0.72 : 0.84),
+      radius * 1.22,
+      0,
+      0,
+      Math.PI * 2,
+    )
     ctx.fill()
   }
 
+  ctx.beginPath()
+  if (view === "side") {
+    ctx.moveTo(-radius * 0.5, -radius * 0.18)
+    ctx.quadraticCurveTo(-radius * 0.66, radius * 0.16, -radius * 0.4, radius * 0.58)
+    ctx.quadraticCurveTo(-radius * 0.08, radius * 0.96, radius * 0.2, radius * 0.84)
+    ctx.quadraticCurveTo(radius * 0.42, radius * 0.68, radius * 0.4, radius * 0.38)
+    ctx.quadraticCurveTo(radius * 0.52, radius * 0.24, radius * 0.58, radius * 0.14)
+    ctx.quadraticCurveTo(radius * 0.44, radius * 0.06, radius * 0.38, -radius * 0.02)
+    ctx.quadraticCurveTo(radius * 0.48, -radius * 0.18, radius * 0.28, -radius * 0.42)
+    ctx.quadraticCurveTo(radius * 0.02, -radius * 0.92, -radius * 0.28, -radius * 0.84)
+    ctx.quadraticCurveTo(-radius * 0.54, -radius * 0.66, -radius * 0.5, -radius * 0.18)
+  } else {
+    ctx.moveTo(-radius * 0.56, -radius * 0.16)
+    ctx.quadraticCurveTo(-radius * 0.64, radius * 0.22, -radius * 0.42, radius * 0.68)
+    ctx.quadraticCurveTo(-radius * 0.18, radius * 1.0, 0, radius * 1.02)
+    ctx.quadraticCurveTo(radius * 0.18, radius * 1.0, radius * 0.42, radius * 0.68)
+    ctx.quadraticCurveTo(radius * 0.64, radius * 0.22, radius * 0.56, -radius * 0.16)
+    ctx.quadraticCurveTo(radius * 0.46, -radius * 0.78, 0, -radius * 0.9)
+    ctx.quadraticCurveTo(-radius * 0.46, -radius * 0.78, -radius * 0.56, -radius * 0.16)
+  }
+  ctx.closePath()
+  paintVolume(
+    ctx,
+    palette.skin,
+    palette.skinLight,
+    palette.skinShadow,
+    ghost,
+    { x: -radius, y: -radius },
+    { x: radius, y: radius },
+  )
+
   if (!ghost) {
-    const eyeY = radius * 0.04
-    const eyeSpread = view === "both" ? radius * 0.26 : radius * 0.1
-    const eyes = view === "both" ? [-eyeSpread, eyeSpread] : [view === "right" ? eyeSpread : -eyeSpread]
-    for (const eyeX of eyes) {
-      ctx.fillStyle = "#f6f0e8"
-      ctx.beginPath()
-      ctx.ellipse(eyeX, eyeY, radius * 0.12, radius * 0.062, 0, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.fillStyle = "#1a120e"
-      ctx.beginPath()
-      ctx.ellipse(eyeX + radius * 0.012, eyeY + radius * 0.006, radius * 0.04, radius * 0.042, 0, 0, Math.PI * 2)
-      ctx.fill()
-      ctx.strokeStyle = "rgba(36, 22, 16, 0.75)"
-      ctx.lineWidth = Math.max(1.1, radius * 0.035)
-      ctx.beginPath()
-      ctx.moveTo(eyeX - radius * 0.13, eyeY - radius * 0.01)
-      ctx.quadraticCurveTo(eyeX, eyeY - radius * 0.09, eyeX + radius * 0.13, eyeY - radius * 0.01)
-      ctx.stroke()
-      ctx.strokeStyle = palette.hair
-      ctx.lineWidth = Math.max(1.5, radius * 0.055)
-      ctx.lineCap = "round"
-      ctx.beginPath()
-      ctx.moveTo(eyeX - radius * 0.15, eyeY - radius * 0.15)
-      ctx.quadraticCurveTo(eyeX, eyeY - radius * 0.22, eyeX + radius * 0.15, eyeY - radius * 0.14)
-      ctx.stroke()
-    }
-
-    ctx.strokeStyle = "rgba(92, 54, 40, 0.5)"
-    ctx.lineWidth = Math.max(1.1, radius * 0.04)
+    ctx.fillStyle = palette.skinShadow
+    ctx.globalAlpha = 0.28
     ctx.beginPath()
-    ctx.moveTo(0, radius * 0.1)
-    ctx.lineTo(radius * 0.015, radius * 0.26)
-    ctx.stroke()
+    if (view === "side") {
+      ctx.ellipse(-radius * 0.16, radius * 0.08, radius * 0.07, radius * 0.12, 0.1, 0, Math.PI * 2)
+    } else {
+      ctx.ellipse(-radius * 0.56, radius * 0.08, radius * 0.06, radius * 0.11, 0, 0, Math.PI * 2)
+      ctx.ellipse(radius * 0.56, radius * 0.08, radius * 0.06, radius * 0.11, 0, 0, Math.PI * 2)
+    }
+    ctx.fill()
+    ctx.globalAlpha = 1
+  }
 
-    ctx.strokeStyle = gender === "female" ? "#8a3d42" : "#5a3228"
+  ctx.fillStyle = palette.hair
+  if (gender === "female") {
+    ctx.beginPath()
+    ctx.ellipse(view === "side" ? -radius * 0.02 : 0, -radius * 0.28, radius * 0.8, radius * 0.5, 0, Math.PI, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(-radius * 0.56, -radius * 0.02)
+    ctx.quadraticCurveTo(-radius * 0.04, -radius * 0.62, radius * 0.34, -radius * 0.16)
+    ctx.quadraticCurveTo(-radius * 0.06, -radius * 0.18, -radius * 0.56, -radius * 0.02)
+    ctx.fill()
+    if (view === "front") {
+      ctx.beginPath()
+      ctx.ellipse(-radius * 0.7, radius * 0.55, radius * 0.16, radius * 0.7, -0.1, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.beginPath()
+      ctx.ellipse(radius * 0.7, radius * 0.55, radius * 0.16, radius * 0.7, 0.1, 0, Math.PI * 2)
+      ctx.fill()
+    } else {
+      ctx.beginPath()
+      ctx.ellipse(-radius * 0.5, radius * 0.72, radius * 0.18, radius * 0.82, -0.18, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  } else {
+    ctx.beginPath()
+    ctx.ellipse(view === "side" ? -radius * 0.02 : 0, -radius * 0.34, radius * 0.74, radius * 0.4, 0, Math.PI * 1.02, Math.PI * 1.98)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.moveTo(-radius * 0.52, -radius * 0.12)
+    ctx.quadraticCurveTo(radius * 0.04, -radius * 0.58, radius * 0.46, -radius * 0.22)
+    ctx.quadraticCurveTo(radius * 0.04, -radius * 0.26, -radius * 0.52, -radius * 0.12)
+    ctx.fill()
+  }
+
+  if (!ghost) drawFace(ctx, figure, radius)
+  ctx.restore()
+}
+
+function drawFace(ctx: CanvasRenderingContext2D, figure: Figure, radius: number) {
+  const { gender, view, tone, palette } = figure
+  const eyeY = -radius * 0.02
+  const eyes = view === "front" ? [-radius * 0.2, radius * 0.2] : [radius * 0.22]
+
+  for (const eyeX of eyes) {
+    ctx.fillStyle = "#f4efe9"
+    ctx.beginPath()
+    ctx.ellipse(
+      eyeX,
+      eyeY,
+      radius * (view === "side" ? 0.07 : 0.084),
+      radius * 0.028,
+      view === "side" ? -0.08 : 0,
+      0,
+      Math.PI * 2,
+    )
+    ctx.fill()
+    ctx.fillStyle = palette.eye
+    ctx.beginPath()
+    ctx.ellipse(eyeX + radius * 0.004, eyeY, radius * 0.022, radius * 0.024, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = "rgba(255,255,255,0.7)"
+    ctx.beginPath()
+    ctx.arc(eyeX + radius * 0.01, eyeY - radius * 0.008, radius * 0.008, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.strokeStyle = palette.brow
     ctx.lineWidth = Math.max(1.5, radius * 0.05)
     ctx.lineCap = "round"
     ctx.beginPath()
-    if (style.tone === "error") {
-      ctx.moveTo(-radius * 0.12, radius * 0.44)
-      ctx.quadraticCurveTo(0, radius * 0.36, radius * 0.12, radius * 0.44)
-    } else if (style.tone === "warning") {
-      ctx.moveTo(-radius * 0.12, radius * 0.42)
-      ctx.lineTo(radius * 0.12, radius * 0.42)
-    } else {
-      ctx.moveTo(-radius * 0.13, radius * 0.4)
-      ctx.quadraticCurveTo(0, radius * 0.48, radius * 0.13, radius * 0.4)
-    }
+    ctx.moveTo(eyeX - radius * 0.12, eyeY - radius * 0.12)
+    ctx.quadraticCurveTo(eyeX + radius * 0.01, eyeY - radius * 0.18, eyeX + radius * 0.13, eyeY - radius * 0.1)
     ctx.stroke()
   }
 
+  ctx.strokeStyle = "rgba(92, 54, 40, 0.55)"
+  ctx.lineWidth = Math.max(1.1, radius * 0.03)
+  ctx.beginPath()
+  if (view === "front") {
+    ctx.moveTo(0, radius * 0.06)
+    ctx.quadraticCurveTo(radius * 0.04, radius * 0.2, 0, radius * 0.28)
+  } else {
+    ctx.moveTo(radius * 0.32, radius * 0.04)
+    ctx.quadraticCurveTo(radius * 0.48, radius * 0.12, radius * 0.34, radius * 0.24)
+  }
+  ctx.stroke()
+
+  ctx.fillStyle = palette.lip
+  ctx.beginPath()
+  const mouthX = view === "front" ? 0 : radius * 0.28
+  if (tone === "error") {
+    ctx.ellipse(mouthX, radius * 0.48, radius * 0.1, radius * 0.028, 0, 0, Math.PI * 2)
+  } else if (tone === "warning") {
+    ctx.ellipse(mouthX, radius * 0.47, radius * 0.1, radius * 0.022, 0, 0, Math.PI * 2)
+  } else {
+    ctx.ellipse(mouthX, radius * 0.46, radius * 0.11, radius * 0.03, 0, 0, Math.PI * 2)
+  }
+  ctx.fill()
+
+  if (gender === "male") {
+    ctx.strokeStyle = "rgba(90, 52, 38, 0.32)"
+    ctx.lineWidth = Math.max(1.2, radius * 0.038)
+    ctx.beginPath()
+    if (view === "front") {
+      ctx.moveTo(-radius * 0.28, radius * 0.68)
+      ctx.quadraticCurveTo(0, radius * 0.9, radius * 0.28, radius * 0.68)
+    } else {
+      ctx.moveTo(-radius * 0.06, radius * 0.6)
+      ctx.quadraticCurveTo(radius * 0.16, radius * 0.82, radius * 0.3, radius * 0.68)
+    }
+    ctx.stroke()
+  }
+}
+
+function sideBodyPoints(figure: Figure): { front: Point[]; back: Point[]; hip: Point; shoulder: Point; outline: Point[] } | null {
+  const { joints, scale, gender, side, facing } = figure
+  const shoulder = sidePoint(joints, side, "Shoulder") ?? midpoint(joints.leftShoulder, joints.rightShoulder)
+  const hip = sidePoint(joints, side, "Hip") ?? midpoint(joints.leftHip, joints.rightHip)
+  const knee = sidePoint(joints, side, "Knee")
+  const ankle = sidePoint(joints, side, "Ankle")
+  if (!shoulder || !hip || !knee || !ankle) return null
+
+  const male = gender === "male"
+  const chest = lerp(shoulder, hip, 0.22)
+  const rib = lerp(shoulder, hip, 0.42)
+  const waist = lerp(shoulder, hip, 0.64)
+  const thigh = lerp(hip, knee, 0.4)
+  const shin = lerp(knee, ankle, 0.42)
+  const torsoFront = facingNormal(shoulder, hip, facing, "front")
+  const torsoBack = facingNormal(shoulder, hip, facing, "back")
+  const thighFront = facingNormal(hip, knee, facing, "front")
+  const thighBack = facingNormal(hip, knee, facing, "back")
+  const shinFront = facingNormal(knee, ankle, facing, "front")
+  const shinBack = facingNormal(knee, ankle, facing, "back")
+
+  const front = [
+    shift(shoulder, torsoFront, scale * (male ? 0.28 : 0.24)),
+    shift(chest, torsoFront, scale * (male ? 0.64 : 0.54)),
+    shift(rib, torsoFront, scale * (male ? 0.46 : 0.36)),
+    shift(waist, torsoFront, scale * (male ? 0.22 : 0.16)),
+    shift(hip, torsoFront, scale * 0.18),
+    shift(thigh, thighFront, scale * 0.38),
+    shift(knee, thighFront, scale * 0.24),
+    shift(shin, shinFront, scale * 0.2),
+    shift(ankle, shinFront, scale * 0.12),
+  ]
+  const back = [
+    shift(ankle, shinBack, scale * 0.12),
+    shift(shin, shinBack, scale * 0.28),
+    shift(knee, thighBack, scale * 0.22),
+    shift(thigh, thighBack, scale * 0.34),
+    shift(hip, torsoBack, scale * (male ? 0.5 : 0.56)),
+    shift(waist, torsoBack, scale * 0.22),
+    shift(rib, torsoBack, scale * (male ? 0.34 : 0.3)),
+    shift(chest, torsoBack, scale * (male ? 0.36 : 0.32)),
+    shift(shoulder, torsoBack, scale * (male ? 0.32 : 0.28)),
+  ]
+  const crown = {
+    x: shoulder.x - facing * scale * 0.02,
+    y: shoulder.y - scale * 0.1,
+  }
+  return { front, back, hip, shoulder, outline: [crown, ...front, ...back] }
+}
+
+function drawSideSilhouette(ctx: CanvasRenderingContext2D, figure: Figure) {
+  const body = sideBodyPoints(figure)
+  if (!body) return
+  const { scale, palette, ghost, facing, gender } = figure
+  const knee = sidePoint(figure.joints, figure.side, "Knee")
+  const ankle = sidePoint(figure.joints, figure.side, "Ankle")
+
+  traceSmooth(ctx, body.outline, true)
+  paintVolume(
+    ctx,
+    palette.skin,
+    palette.skinLight,
+    palette.skinShadow,
+    ghost,
+    { x: body.shoulder.x - facing * scale * 0.3, y: body.shoulder.y },
+    { x: body.hip.x + facing * scale * 0.4, y: body.hip.y + scale },
+  )
+
+  ctx.save()
+  traceSmooth(ctx, body.outline, true)
+  ctx.clip()
+
+  const torsoFront = facingNormal(body.shoulder, body.hip, facing, "front")
+  const torsoBack = facingNormal(body.shoulder, body.hip, facing, "back")
+  const male = gender === "male"
+  const jersey = [
+    shift(body.shoulder, torsoBack, scale * 0.4),
+    { x: body.shoulder.x - facing * scale * 0.04, y: body.shoulder.y - scale * 0.08 },
+    shift(lerp(body.shoulder, body.hip, 0.18), torsoFront, scale * (male ? 0.62 : 0.52)),
+    shift(lerp(body.shoulder, body.hip, 0.42), torsoFront, scale * (male ? 0.46 : 0.36)),
+    shift(lerp(body.shoulder, body.hip, 0.66), torsoFront, scale * 0.26),
+    shift(body.hip, torsoFront, scale * 0.24),
+    { x: body.hip.x + facing * scale * 0.02, y: body.hip.y + scale * 0.16 },
+    shift(body.hip, torsoBack, scale * (male ? 0.5 : 0.56)),
+    shift(lerp(body.shoulder, body.hip, 0.64), torsoBack, scale * 0.28),
+    shift(lerp(body.shoulder, body.hip, 0.22), torsoBack, scale * 0.38),
+  ]
+  traceSmooth(ctx, jersey, true)
+  paintVolume(
+    ctx,
+    palette.jersey,
+    palette.jerseyLight,
+    palette.jerseyShadow,
+    ghost,
+    { x: body.shoulder.x - facing * scale * 0.4, y: body.shoulder.y },
+    { x: body.shoulder.x + facing * scale * 0.46, y: body.hip.y },
+  )
+
+  if (knee) {
+    const hem = lerp(body.hip, knee, 0.5)
+    const thighFront = facingNormal(body.hip, knee, facing, "front")
+    const thighBack = facingNormal(body.hip, knee, facing, "back")
+    const shorts = [
+      shift(body.hip, torsoFront, scale * 0.26),
+      shift(lerp(body.hip, hem, 0.45), thighFront, scale * 0.38),
+      shift(hem, thighFront, scale * 0.3),
+      { x: hem.x, y: hem.y + scale * 0.03 },
+      shift(hem, thighBack, scale * 0.28),
+      shift(lerp(body.hip, hem, 0.45), thighBack, scale * 0.36),
+      shift(body.hip, torsoBack, scale * (male ? 0.52 : 0.58)),
+      { x: body.hip.x, y: body.hip.y - scale * 0.12 },
+    ]
+    traceSmooth(ctx, shorts, true)
+    ctx.fillStyle = palette.bottoms
+    ctx.fill()
+  }
+
+  if (!ghost && ankle) {
+    ctx.strokeStyle = palette.skinShadow
+    ctx.globalAlpha = 0.18
+    ctx.lineWidth = Math.max(1.2, scale * 0.02)
+    ctx.beginPath()
+    ctx.moveTo(body.front[1].x, body.front[1].y)
+    ctx.quadraticCurveTo(body.front[3].x, body.front[3].y, body.front[4].x, body.front[4].y)
+    ctx.stroke()
+    ctx.globalAlpha = 1
+  }
   ctx.restore()
+}
+
+function drawFrontFigure(ctx: CanvasRenderingContext2D, figure: Figure) {
+  drawLeg(ctx, figure, "left")
+  drawLeg(ctx, figure, "right")
+  drawFrontShorts(ctx, figure)
+  drawFrontJersey(ctx, figure)
+  drawArm(ctx, figure, "left")
+  drawArm(ctx, figure, "right")
+  drawHead(ctx, figure)
+}
+
+function drawSideFigure(ctx: CanvasRenderingContext2D, figure: Figure) {
+  drawArm(ctx, figure, figure.side)
+  drawSideSilhouette(ctx, figure)
+  drawShoe(
+    ctx,
+    sidePoint(figure.joints, figure.side, "Ankle"),
+    sidePoint(figure.joints, figure.side, "Heel"),
+    sidePoint(figure.joints, figure.side, "Foot"),
+    figure,
+  )
+  drawArm(ctx, figure, figure.side, 0.28)
+  drawHead(ctx, figure)
 }
 
 export function drawBuddyCharacter(
@@ -722,7 +1193,7 @@ export function drawBuddyCharacter(
   style: BuddyStyle,
 ) {
   const gender = style.gender ?? "male"
-  const view = pickSide(joints)
+  const picked = pickView(joints)
   const shoulderMid = midpoint(joints.leftShoulder, joints.rightShoulder)
   const hipMid = midpoint(joints.leftHip, joints.rightHip)
   if (!shoulderMid && !hipMid) return
@@ -731,41 +1202,35 @@ export function drawBuddyCharacter(
     joints.leftShoulder && joints.rightShoulder
       ? distance(joints.leftShoulder, joints.rightShoulder)
       : 0
-  const torsoLength =
-    shoulderMid && hipMid ? distance(shoulderMid, hipMid) : 90
+  const torsoLength = shoulderMid && hipMid ? distance(shoulderMid, hipMid) : 90
   const scale = Math.max(
-    28,
-    Math.min(86, view === "both" ? Math.max(shoulderWidth * 0.62, torsoLength * 0.92) : torsoLength * 0.96),
+    32,
+    Math.min(
+      136,
+      picked.view === "front"
+        ? Math.max(shoulderWidth * 0.62, torsoLength * 0.96)
+        : torsoLength * 1.02,
+    ),
   )
   const ghost = style.variant === "ghost"
-  const palette = paletteFor(gender, style)
+  const facing = picked.view === "side" ? facingFromJoints(joints, picked.side) : 1
+  const base = {
+    gender,
+    view: picked.view,
+    side: picked.side,
+    facing,
+    scale,
+    ghost,
+    tone: style.tone,
+    palette: paletteFor(gender, ghost),
+  }
+  const figure: Figure = { ...base, joints: prepareJoints(joints, base) }
 
   ctx.save()
   ctx.globalAlpha = style.opacity
-  if (ghost) ctx.setLineDash([])
-
-  drawBodyPass(ctx, joints, gender, view, scale, palette, "ink", ghost)
-  drawBodyPass(ctx, joints, gender, view, scale, palette, "fill", ghost)
-  coverJoints(ctx, joints, view, scale, palette)
-  drawFace(ctx, joints, scale, style, gender, palette, view)
+  ctx.lineJoin = "round"
+  ctx.lineCap = "round"
+  if (figure.view === "front") drawFrontFigure(ctx, figure)
+  else drawSideFigure(ctx, figure)
   ctx.restore()
-}
-
-function coverJoints(
-  ctx: CanvasRenderingContext2D,
-  joints: BuddyJoints,
-  view: "left" | "right" | "both",
-  scale: number,
-  palette: BuddyPalette,
-) {
-  const sides: Array<"left" | "right"> = view === "both" ? ["left", "right"] : [view]
-  for (const side of sides) {
-    const hip = sidePoint(joints, side, "Hip")
-    const knee = readableKnee(hip, sidePoint(joints, side, "Knee"), sidePoint(joints, side, "Ankle"), scale)
-    const elbow = sidePoint(joints, side, "Elbow")
-    const ankle = sidePoint(joints, side, "Ankle")
-    if (knee) fillCircle(ctx, knee, scale * 0.128, palette.skin)
-    if (elbow) fillCircle(ctx, elbow, scale * 0.098, palette.skin)
-    if (ankle) fillCircle(ctx, ankle, scale * 0.09, palette.shoe)
-  }
 }
