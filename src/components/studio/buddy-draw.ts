@@ -38,12 +38,17 @@ type BuddyStyle = {
 
 type Palette = {
   skin: string
+  skinShade: string
   hair: string
   jersey: string
+  jerseyShade: string
   bottoms: string
+  leggings: string
   shoe: string
+  sole: string
   line: string
   face: string
+  glass: string
 }
 
 type Figure = {
@@ -202,33 +207,48 @@ function paletteFor(gender: BuddyGender, ghost: boolean): Palette {
   if (ghost) {
     return {
       skin: "rgba(138, 220, 255, 0.55)",
+      skinShade: "rgba(90, 180, 230, 0.45)",
       hair: "rgba(62, 198, 255, 0.7)",
       jersey: "rgba(62, 198, 255, 0.5)",
+      jerseyShade: "rgba(32, 140, 210, 0.42)",
       bottoms: "rgba(32, 140, 210, 0.48)",
+      leggings: "rgba(90, 180, 230, 0.42)",
       shoe: "rgba(186, 236, 255, 0.62)",
+      sole: "rgba(140, 210, 245, 0.7)",
       line: "rgba(186, 236, 255, 0.9)",
       face: "rgba(12, 48, 84, 0.8)",
+      glass: "rgba(186, 236, 255, 0.95)",
     }
   }
   if (gender === "female") {
     return {
-      skin: "#e0a888",
-      hair: "#2a1c18",
-      jersey: "#1f7a72",
-      bottoms: "#1c2834",
-      shoe: "#f3efe8",
-      line: "#102033",
-      face: "#2a1c18",
+      skin: "#f0c7ae",
+      skinShade: "#ddb094",
+      hair: "#1a1614",
+      jersey: "#3c4046",
+      jerseyShade: "#2c3036",
+      bottoms: "#17191d",
+      leggings: "#17191d",
+      shoe: "#f7f6f3",
+      sole: "#d5d2cb",
+      line: "#2a2d32",
+      face: "#3a2a24",
+      glass: "#3a3a3a",
     }
   }
   return {
-    skin: "#d9a07e",
-    hair: "#1c1614",
-    jersey: "#2d5274",
-    bottoms: "#17202a",
-    shoe: "#f3efe8",
-    line: "#102033",
-    face: "#241812",
+    skin: "#efc2a6",
+    skinShade: "#d9a888",
+    hair: "#161311",
+    jersey: "#3a3e44",
+    jerseyShade: "#2a2e34",
+    bottoms: "#16181c",
+    leggings: "#5c6168",
+    shoe: "#f4f3f0",
+    sole: "#cfcbc4",
+    line: "#2a2d32",
+    face: "#34261f",
+    glass: "#3a3a3a",
   }
 }
 
@@ -236,16 +256,17 @@ function metricsFor(figure: Figure): BodyMetrics {
   const male = figure.gender === "male"
   const scale = figure.scale
   return {
-    shoulderHalf: male ? scale * 0.38 : scale * 0.32,
-    chestHalf: male ? scale * 0.32 : scale * 0.27,
-    waistHalf: male ? scale * 0.24 : scale * 0.19,
-    hipHalf: male ? scale * 0.27 : scale * 0.31,
-    upperArm: male ? scale * 0.145 : scale * 0.12,
-    forearm: male ? scale * 0.118 : scale * 0.1,
-    thigh: male ? scale * 0.17 : scale * 0.16,
-    calf: male ? scale * 0.128 : scale * 0.118,
-    neck: male ? scale * 0.1 : scale * 0.088,
-    head: male ? scale * 0.22 : scale * 0.21,
+    shoulderHalf: male ? scale * 0.36 : scale * 0.3,
+    chestHalf: male ? scale * 0.3 : scale * 0.25,
+    waistHalf: male ? scale * 0.23 : scale * 0.18,
+    hipHalf: male ? scale * 0.26 : scale * 0.28,
+    upperArm: male ? scale * 0.112 : scale * 0.092,
+    forearm: male ? scale * 0.092 : scale * 0.078,
+    thigh: male ? scale * 0.145 : scale * 0.132,
+    calf: male ? scale * 0.108 : scale * 0.098,
+    neck: male ? scale * 0.082 : scale * 0.072,
+    // Slightly larger than the reference so bangs, glasses, and the face stay readable on the demo canvas.
+    head: male ? scale * 0.27 : scale * 0.265,
   }
 }
 
@@ -327,7 +348,65 @@ function facingFromJoints(joints: BuddyJoints, side: "left" | "right"): 1 | -1 {
 }
 
 function strokeWidth(figure: Figure) {
-  return Math.max(2.2, figure.scale * 0.028)
+  return Math.max(1.1, figure.scale * 0.012)
+}
+
+type HeadSprite = {
+  image: HTMLImageElement
+  ghost: HTMLCanvasElement | null
+}
+
+const headSprites: Partial<Record<BuddyGender, HeadSprite>> = {}
+
+function ensureHeadSprites() {
+  if (typeof window === "undefined") return
+  for (const gender of ["male", "female"] as const) {
+    if (headSprites[gender]) continue
+    const image = new Image()
+    image.src = gender === "female" ? "/characters/female-front-head.png" : "/characters/male-front-head.png"
+    const sprite: HeadSprite = { image, ghost: null }
+    headSprites[gender] = sprite
+    image.onload = () => {
+      const canvas = document.createElement("canvas")
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const ghost = canvas.getContext("2d")
+      if (!ghost) return
+      ghost.drawImage(image, 0, 0)
+      ghost.globalCompositeOperation = "source-atop"
+      ghost.fillStyle = "rgba(62, 198, 255, 0.78)"
+      ghost.fillRect(0, 0, canvas.width, canvas.height)
+      sprite.ghost = canvas
+    }
+  }
+}
+
+/** Front view uses the approved portrait so the face, hair, and glasses stay recognizable. */
+function drawFrontHeadSprite(ctx: CanvasRenderingContext2D, figure: Figure) {
+  ensureHeadSprites()
+  const sprite = headSprites[figure.gender]
+  if (!sprite?.image.complete || sprite.image.naturalWidth === 0) return false
+  const source = figure.ghost ? sprite.ghost : sprite.image
+  const shoulder = midpoint(figure.joints.leftShoulder, figure.joints.rightShoulder)
+  if (!source || !shoulder) return false
+  const height = figure.scale * (figure.gender === "female" ? 1.08 : 1.04)
+  const width = height * (sprite.image.naturalWidth / sprite.image.naturalHeight)
+  const x = (figure.joints.nose?.x ?? shoulder.x) - width / 2
+  // Sit the portrait collar on the shirt so the neck stays short and joined.
+  const y = shoulder.y - height * 0.9
+  // Cover the shirt neckline so the portrait collar sits on a closed join.
+  ctx.save()
+  ctx.fillStyle = figure.palette.jersey
+  ctx.beginPath()
+  ctx.ellipse(shoulder.x, shoulder.y - figure.scale * 0.01, figure.scale * 0.15, figure.scale * 0.12, 0, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.restore()
+  ctx.drawImage(source, x, y, width, height)
+  return true
+}
+
+function legColor(figure: Figure) {
+  return figure.gender === "female" ? figure.palette.bottoms : figure.palette.leggings
 }
 
 function traceChain(ctx: CanvasRenderingContext2D, points: Point[]) {
@@ -424,7 +503,7 @@ function drawShoe(
       figure.joints.leftHip && figure.joints.rightHip
         ? (figure.joints.leftHip.x + figure.joints.rightHip.x) / 2
         : origin.x
-    dirX = origin.x < hipX ? -0.35 : 0.35
+    dirX = origin.x < hipX ? -0.72 : 0.72
   } else if (heel && foot) {
     const dx = foot.x - heel.x
     const dy = foot.y - heel.y
@@ -434,17 +513,30 @@ function drawShoe(
       dirY = dy / length
     }
   }
-  const length = figure.scale * (figure.view === "front" ? 0.28 : 0.46)
+  const length = figure.scale * (figure.view === "front" ? 0.34 : 0.4)
   const heelPoint = {
-    x: origin.x - dirX * length * 0.28,
-    y: origin.y - figure.scale * 0.05,
+    x: origin.x - dirX * length * 0.22,
+    y: origin.y - figure.scale * 0.01,
   }
   const toePoint = {
-    x: origin.x + dirX * length * 0.8,
-    y: origin.y - figure.scale * 0.01 + dirY * figure.scale * 0.04,
+    x: origin.x + dirX * length * 0.78,
+    y: origin.y + figure.scale * 0.015 + dirY * figure.scale * 0.04,
   }
-  // Shoe overlaps the ankle so the foot stays part of the leg.
-  drawLimb(ctx, [heelPoint, toePoint], figure.scale * 0.15, figure.palette.shoe, figure)
+  // White sneaker with a light sole, overlapping the ankle so the foot stays attached.
+  const soleHeel = { x: heelPoint.x, y: heelPoint.y + figure.scale * 0.045 }
+  const soleToe = { x: toePoint.x, y: toePoint.y + figure.scale * 0.04 }
+  drawLimb(ctx, [soleHeel, soleToe], figure.scale * 0.07, figure.palette.sole, figure)
+  drawLimb(ctx, [heelPoint, toePoint], figure.scale * 0.13, figure.palette.shoe, figure)
+  if (!figure.ghost) {
+    ctx.save()
+    ctx.strokeStyle = figure.palette.sole
+    ctx.lineWidth = Math.max(1, figure.scale * 0.012)
+    ctx.beginPath()
+    ctx.moveTo(heelPoint.x + dirX * length * 0.32, heelPoint.y - figure.scale * 0.008)
+    ctx.lineTo(heelPoint.x + dirX * length * 0.55, heelPoint.y + figure.scale * 0.008)
+    ctx.stroke()
+    ctx.restore()
+  }
 }
 
 function drawLeg(ctx: CanvasRenderingContext2D, figure: Figure, side: "left" | "right") {
@@ -453,7 +545,7 @@ function drawLeg(ctx: CanvasRenderingContext2D, figure: Figure, side: "left" | "
   const ankle = sidePoint(figure.joints, side, "Ankle")
   if (!hip || !knee) return
   const metrics = metricsFor(figure)
-  // One chain from hip through knee to ankle keeps the leg continuous.
+  // One chain from hip through knee to ankle keeps the leg continuous, without a ring at the knee.
   const root = { x: hip.x, y: hip.y - figure.scale * 0.06 }
   const footEnd = ankle
     ? { x: ankle.x, y: ankle.y + figure.scale * 0.04 }
@@ -461,7 +553,8 @@ function drawLeg(ctx: CanvasRenderingContext2D, figure: Figure, side: "left" | "
   const points = ankle && footEnd
     ? [root, lerp(hip, knee, 0.5), knee, lerp(knee, ankle, 0.55), footEnd]
     : [root, lerp(hip, knee, 0.5), knee]
-  drawLimb(ctx, points, metrics.thigh * 1.85, figure.palette.skin, figure)
+  // Legs stay covered: female in black leggings, male in gray leggings under the shorts.
+  drawLimb(ctx, points, metrics.thigh * 1.52, legColor(figure), figure)
   if (ankle) {
     drawShoe(ctx, ankle, sidePoint(figure.joints, side, "Heel"), sidePoint(figure.joints, side, "Foot"), figure)
   }
@@ -481,7 +574,7 @@ function drawArm(ctx: CanvasRenderingContext2D, figure: Figure, side: "left" | "
   const points = wrist
     ? [root, shoulder, lerp(shoulder, elbow, 0.5), elbow, lerp(elbow, wrist, 0.55), wrist]
     : [root, shoulder, lerp(shoulder, elbow, 0.5), elbow]
-  drawLimb(ctx, points, metrics.upperArm * 1.85, figure.palette.skin, figure)
+  drawLimb(ctx, points, metrics.upperArm * 1.55, figure.palette.skin, figure)
   if (wrist) drawHand(ctx, elbow, wrist, figure)
 }
 
@@ -528,10 +621,10 @@ function traceFrontTorso(ctx: CanvasRenderingContext2D, figure: Figure) {
   const neck = metricsFor(figure).neck
   const shoulderDrop = figure.scale * 0.1
   ctx.beginPath()
-  ctx.moveTo(cx - neck * 1.05, shoulderY + figure.scale * 0.01)
+  ctx.moveTo(cx - neck * 1.05, shoulderY - figure.scale * 0.04)
   ctx.quadraticCurveTo(
     cx - shoulderHalf * 0.42,
-    shoulderY - figure.scale * 0.05,
+    shoulderY - figure.scale * 0.08,
     cx - shoulderHalf * 0.78,
     shoulderY + figure.scale * 0.01,
   )
@@ -565,11 +658,11 @@ function traceFrontTorso(ctx: CanvasRenderingContext2D, figure: Figure) {
   )
   ctx.quadraticCurveTo(
     cx + shoulderHalf * 0.42,
-    shoulderY - figure.scale * 0.05,
+    shoulderY - figure.scale * 0.08,
     cx + neck * 1.05,
-    shoulderY + figure.scale * 0.01,
+    shoulderY - figure.scale * 0.04,
   )
-  ctx.quadraticCurveTo(cx, shoulderY + figure.scale * 0.08, cx - neck * 1.05, shoulderY + figure.scale * 0.01)
+  ctx.quadraticCurveTo(cx, shoulderY - figure.scale * 0.01, cx - neck * 1.05, shoulderY - figure.scale * 0.04)
   ctx.closePath()
   return true
 }
@@ -585,30 +678,52 @@ function drawFrontShorts(ctx: CanvasRenderingContext2D, figure: Figure) {
   const midX = (leftHip.x + rightHip.x) / 2
   const frame = frontFrame(figure)
   const waistY = frame ? frame.hemY - figure.scale * 0.12 : hipY
-  const leftHem = leftKnee ? lerp({ x: leftHip.x, y: Math.max(leftHip.y, waistY) }, leftKnee, 0.42) : { x: leftHip.x, y: hipY + figure.scale * 0.28 }
-  const rightHem = rightKnee ? lerp({ x: rightHip.x, y: Math.max(rightHip.y, waistY) }, rightKnee, 0.42) : { x: rightHip.x, y: hipY + figure.scale * 0.28 }
-  const leftOuter = leftHem.x - metrics.thigh * 0.78
-  const rightOuter = rightHem.x + metrics.thigh * 0.78
-  const crotchY = Math.max(leftHem.y, rightHem.y) - figure.scale * 0.02
+  // Female wears full leggings. A short waistband keeps the shirt hem from opening a gap.
+  if (figure.gender === "female") {
+    fillShape(ctx, figure, figure.palette.bottoms, () => {
+      ctx.beginPath()
+      ctx.moveTo(midX - metrics.hipHalf * 0.9, waistY)
+      ctx.quadraticCurveTo(midX, waistY - figure.scale * 0.02, midX + metrics.hipHalf * 0.9, waistY)
+      ctx.lineTo(midX + metrics.hipHalf * 0.78, waistY + figure.scale * 0.12)
+      ctx.quadraticCurveTo(midX, waistY + figure.scale * 0.16, midX - metrics.hipHalf * 0.78, waistY + figure.scale * 0.12)
+      ctx.closePath()
+    })
+    return
+  }
+  const leftHem = leftKnee
+    ? lerp({ x: leftHip.x, y: Math.max(leftHip.y, waistY) }, leftKnee, 0.38)
+    : { x: leftHip.x, y: hipY + figure.scale * 0.28 }
+  const rightHem = rightKnee
+    ? lerp({ x: rightHip.x, y: Math.max(rightHip.y, waistY) }, rightKnee, 0.38)
+    : { x: rightHip.x, y: hipY + figure.scale * 0.28 }
 
-  // One shorts shape: waist under the shirt, then both legs, so the garment stays continuous.
+  // Shorts follow each thigh and stop mid-leg so the gray leggings stay visible.
+  const shortsWidth = metrics.thigh * 1.62
   if (leftKnee) {
-    strokeLimb(ctx, [{ x: leftHip.x, y: waistY + figure.scale * 0.04 }, leftHem], metrics.thigh * 1.7, figure.palette.bottoms)
+    drawLimb(
+      ctx,
+      [{ x: leftHip.x, y: waistY + figure.scale * 0.02 }, lerp(leftHip, leftHem, 0.55), leftHem],
+      shortsWidth,
+      figure.palette.bottoms,
+      figure,
+    )
   }
   if (rightKnee) {
-    strokeLimb(ctx, [{ x: rightHip.x, y: waistY + figure.scale * 0.04 }, rightHem], metrics.thigh * 1.7, figure.palette.bottoms)
+    drawLimb(
+      ctx,
+      [{ x: rightHip.x, y: waistY + figure.scale * 0.02 }, lerp(rightHip, rightHem, 0.55), rightHem],
+      shortsWidth,
+      figure.palette.bottoms,
+      figure,
+    )
   }
-
   fillShape(ctx, figure, figure.palette.bottoms, () => {
+    const drop = figure.scale * 0.2
     ctx.beginPath()
-    ctx.moveTo(midX - metrics.hipHalf * 0.92, waistY)
-    ctx.quadraticCurveTo(midX, waistY - figure.scale * 0.03, midX + metrics.hipHalf * 0.92, waistY)
-    ctx.quadraticCurveTo(rightOuter, (waistY + rightHem.y) / 2, rightOuter, rightHem.y)
-    ctx.quadraticCurveTo(rightHem.x, rightHem.y + figure.scale * 0.045, rightHem.x - metrics.thigh * 0.28, rightHem.y)
-    ctx.quadraticCurveTo(midX + metrics.thigh * 0.15, crotchY, midX, crotchY + figure.scale * 0.02)
-    ctx.quadraticCurveTo(midX - metrics.thigh * 0.15, crotchY, leftHem.x + metrics.thigh * 0.28, leftHem.y)
-    ctx.quadraticCurveTo(leftHem.x, leftHem.y + figure.scale * 0.045, leftOuter, leftHem.y)
-    ctx.quadraticCurveTo(leftOuter, (waistY + leftHem.y) / 2, midX - metrics.hipHalf * 0.92, waistY)
+    ctx.moveTo(midX - metrics.hipHalf * 0.92, waistY - figure.scale * 0.02)
+    ctx.quadraticCurveTo(midX, waistY - figure.scale * 0.05, midX + metrics.hipHalf * 0.92, waistY - figure.scale * 0.02)
+    ctx.lineTo(midX + metrics.hipHalf * 0.78, waistY + drop)
+    ctx.quadraticCurveTo(midX, waistY + drop + figure.scale * 0.04, midX - metrics.hipHalf * 0.78, waistY + drop)
     ctx.closePath()
   })
 }
@@ -622,10 +737,20 @@ function drawSleeve(ctx: CanvasRenderingContext2D, figure: Figure, side: "left" 
   const root = chest
     ? lerp(shoulder, { x: chest.x, y: shoulder.y + figure.scale * 0.1 }, 0.34)
     : shoulder
-  const hem = lerp(shoulder, elbow, 0.42)
-  // Wider than the outlined arm so the shoulder stroke stays under the sleeve.
-  const sleeveWidth = metrics.upperArm * 1.85 + strokeWidth(figure) * 2 + 1.5
+  const hem = lerp(shoulder, elbow, 0.38)
+  // Short sleeve ends above the elbow, matching the approved athletic shirts.
+  const sleeveWidth = metrics.upperArm * 1.48 + strokeWidth(figure) * 2 + 0.8
   strokeLimb(ctx, [root, shoulder, hem], sleeveWidth, figure.palette.jersey)
+  if (!figure.ghost) {
+    ctx.save()
+    ctx.strokeStyle = figure.palette.jerseyShade
+    ctx.lineWidth = Math.max(1.2, figure.scale * 0.018)
+    ctx.beginPath()
+    ctx.moveTo(hem.x - sleeveWidth * 0.28, hem.y)
+    ctx.lineTo(hem.x + sleeveWidth * 0.28, hem.y)
+    ctx.stroke()
+    ctx.restore()
+  }
 }
 
 function drawFrontJersey(ctx: CanvasRenderingContext2D, figure: Figure) {
@@ -633,9 +758,32 @@ function drawFrontJersey(ctx: CanvasRenderingContext2D, figure: Figure) {
   fillShape(ctx, figure, figure.palette.jersey, () => {
     traceFrontTorso(ctx, figure)
   })
+  const frame = frontFrame(figure)
+  if (frame && !figure.ghost) {
+    ctx.save()
+    traceFrontTorso(ctx, figure)
+    ctx.clip()
+    const shade = ctx.createLinearGradient(frame.cx - frame.shoulderHalf, frame.shoulderY, frame.cx + frame.shoulderHalf, frame.hemY)
+    shade.addColorStop(0, "rgba(255,255,255,0.08)")
+    shade.addColorStop(0.55, "rgba(0,0,0,0)")
+    shade.addColorStop(1, "rgba(0,0,0,0.18)")
+    ctx.fillStyle = shade
+    ctx.fillRect(frame.cx - frame.shoulderHalf * 1.2, frame.shoulderY - figure.scale * 0.1, frame.shoulderHalf * 2.4, frame.hemY - frame.shoulderY + figure.scale * 0.2)
+    ctx.restore()
+  }
   // Sleeves cover the arm roots after the torso, so the shoulder is not a separate ring.
   drawSleeve(ctx, figure, "left")
   drawSleeve(ctx, figure, "right")
+  if (frame) {
+    const neck = metricsFor(figure).neck
+    ctx.save()
+    ctx.strokeStyle = figure.palette.jerseyShade
+    ctx.lineWidth = Math.max(2, figure.scale * 0.035)
+    ctx.beginPath()
+    ctx.ellipse(frame.cx, frame.shoulderY + figure.scale * 0.02, neck * 1.15, neck * 0.55, 0, 0, Math.PI)
+    ctx.stroke()
+    ctx.restore()
+  }
 }
 
 function headAnchor(figure: Figure): Point | null {
@@ -645,14 +793,14 @@ function headAnchor(figure: Figure): Point | null {
     // Keep the head over the shoulder. Placing it on the nose stretches the neck
     // forward and makes that neck read as a second arm.
     return {
-      x: shoulderMid.x + figure.facing * figure.scale * 0.03,
-      y: shoulderMid.y - metrics.head * 0.96,
+      x: shoulderMid.x + figure.facing * figure.scale * 0.02,
+      y: shoulderMid.y - metrics.head * 0.62,
     }
   }
   if (shoulderMid) {
     return {
       x: figure.joints.nose?.x ?? shoulderMid.x,
-      y: shoulderMid.y - metrics.head * 0.9,
+      y: shoulderMid.y - metrics.head * 0.74,
     }
   }
   if (figure.joints.nose) return { x: figure.joints.nose.x, y: figure.joints.nose.y + figure.scale * 0.08 }
@@ -722,21 +870,37 @@ function drawHead(ctx: CanvasRenderingContext2D, figure: Figure) {
   if (!head) return
   const metrics = metricsFor(figure)
   const radius = metrics.head
-  drawNeck(ctx, figure)
+  if (figure.view === "front" && drawFrontHeadSprite(ctx, figure)) return
+  // Side view already draws the neck before the collar, so the jaw stays clear.
+  if (figure.view !== "side") drawNeck(ctx, figure)
 
   ctx.save()
   ctx.translate(head.x, head.y)
   if (figure.view === "side") ctx.scale(figure.facing, 1)
 
   if (figure.gender === "female") {
+    // Shoulder-length hair sits behind the face and falls beside the jaw.
     ctx.save()
     ctx.fillStyle = figure.palette.hair
     ctx.beginPath()
     if (figure.view === "side") {
-      ctx.ellipse(-radius * 0.08, radius * 0.08, radius * 0.62, radius * 0.78, 0, 0, Math.PI * 2)
+      // Shoulder-length bob, with the back of the hair falling behind the neck.
+      ctx.moveTo(radius * 0.18, -radius * 0.82)
+      ctx.quadraticCurveTo(-radius * 0.95, -radius * 0.55, -radius * 0.88, radius * 0.2)
+      ctx.quadraticCurveTo(-radius * 0.92, radius * 1.15, -radius * 0.42, radius * 1.72)
+      ctx.quadraticCurveTo(-radius * 0.02, radius * 1.95, radius * 0.16, radius * 1.35)
+      ctx.quadraticCurveTo(radius * 0.08, radius * 0.55, radius * 0.22, radius * 0.08)
+      ctx.quadraticCurveTo(radius * 0.42, -radius * 0.35, radius * 0.18, -radius * 0.82)
     } else {
-      ctx.ellipse(0, radius * 0.06, radius * 0.62, radius * 0.78, 0, 0, Math.PI * 2)
+      ctx.moveTo(-radius * 0.62, -radius * 0.15)
+      ctx.quadraticCurveTo(-radius * 0.78, radius * 0.7, -radius * 0.62, radius * 1.55)
+      ctx.quadraticCurveTo(-radius * 0.28, radius * 1.85, 0, radius * 1.72)
+      ctx.quadraticCurveTo(radius * 0.28, radius * 1.85, radius * 0.62, radius * 1.55)
+      ctx.quadraticCurveTo(radius * 0.78, radius * 0.7, radius * 0.62, -radius * 0.15)
+      ctx.quadraticCurveTo(radius * 0.4, -radius * 0.85, 0, -radius * 0.92)
+      ctx.quadraticCurveTo(-radius * 0.4, -radius * 0.85, -radius * 0.62, -radius * 0.15)
     }
+    ctx.closePath()
     ctx.fill()
     ctx.restore()
   }
@@ -755,67 +919,132 @@ function drawHead(ctx: CanvasRenderingContext2D, figure: Figure) {
   }
   ctx.restore()
 
-  fillShape(ctx, figure, figure.palette.hair, () => {
-    ctx.beginPath()
+  ctx.save()
+  ctx.fillStyle = figure.palette.hair
+  ctx.beginPath()
+  if (figure.gender === "female") {
     if (figure.view === "side") {
-      ctx.moveTo(-radius * 0.46, -radius * 0.02)
-      ctx.quadraticCurveTo(-radius * 0.4, -radius * 0.7, radius * 0.02, -radius * 0.78)
-      ctx.quadraticCurveTo(radius * 0.34, -radius * 0.7, radius * 0.28, -radius * 0.22)
-      ctx.quadraticCurveTo(radius * 0.02, -radius * 0.42, -radius * 0.46, -radius * 0.02)
+      // Straight bangs over the forehead, matching the approved female design.
+      ctx.moveTo(-radius * 0.42, -radius * 0.08)
+      ctx.quadraticCurveTo(-radius * 0.28, -radius * 0.92, radius * 0.12, -radius * 0.9)
+      ctx.quadraticCurveTo(radius * 0.48, -radius * 0.7, radius * 0.42, -radius * 0.08)
+      ctx.lineTo(radius * 0.34, radius * 0.16)
+      ctx.quadraticCurveTo(radius * 0.08, radius * 0.02, -radius * 0.08, radius * 0.1)
+      ctx.quadraticCurveTo(-radius * 0.28, radius * 0.02, -radius * 0.42, -radius * 0.08)
     } else {
-      ctx.moveTo(-radius * 0.54, -radius * 0.02)
-      ctx.quadraticCurveTo(-radius * 0.46, -radius * 0.78, 0, -radius * 0.84)
-      ctx.quadraticCurveTo(radius * 0.46, -radius * 0.78, radius * 0.54, -radius * 0.02)
-      ctx.quadraticCurveTo(radius * 0.2, -radius * 0.28, 0, -radius * 0.22)
-      ctx.quadraticCurveTo(-radius * 0.2, -radius * 0.28, -radius * 0.54, -radius * 0.02)
+      // Straight bangs across the forehead, matching the approved female design.
+      ctx.moveTo(-radius * 0.56, -radius * 0.02)
+      ctx.quadraticCurveTo(-radius * 0.5, -radius * 0.82, 0, -radius * 0.9)
+      ctx.quadraticCurveTo(radius * 0.5, -radius * 0.82, radius * 0.56, -radius * 0.02)
+      ctx.lineTo(radius * 0.5, radius * 0.16)
+      ctx.quadraticCurveTo(radius * 0.22, radius * 0.02, 0, radius * 0.08)
+      ctx.quadraticCurveTo(-radius * 0.22, radius * 0.02, -radius * 0.5, radius * 0.16)
     }
-    ctx.closePath()
-  })
-
-  if (!figure.ghost) drawFace(ctx, figure, radius)
+  } else if (figure.view === "side") {
+    ctx.moveTo(-radius * 0.52, radius * 0.08)
+    ctx.quadraticCurveTo(-radius * 0.5, -radius * 0.88, radius * 0.02, -radius * 1.02)
+    ctx.quadraticCurveTo(radius * 0.46, -radius * 0.82, radius * 0.4, -radius * 0.12)
+    ctx.quadraticCurveTo(radius * 0.12, -radius * 0.28, -radius * 0.18, -radius * 0.08)
+    ctx.quadraticCurveTo(-radius * 0.38, 0.02 * radius, -radius * 0.52, radius * 0.08)
+  } else {
+    ctx.moveTo(-radius * 0.54, 0.02 * radius)
+    ctx.quadraticCurveTo(-radius * 0.5, -radius * 0.78, -radius * 0.08, -radius * 0.92)
+    ctx.quadraticCurveTo(radius * 0.18, -radius * 1.02, radius * 0.42, -radius * 0.7)
+    ctx.quadraticCurveTo(radius * 0.56, -radius * 0.4, radius * 0.5, radius * 0.02)
+    ctx.quadraticCurveTo(radius * 0.18, -radius * 0.28, 0, -radius * 0.22)
+    ctx.quadraticCurveTo(-radius * 0.22, -radius * 0.32, -radius * 0.54, radius * 0.02)
+  }
+  ctx.closePath()
+  ctx.fill()
   ctx.restore()
-  // Neck covers the open jaw so the head stays joined to the body.
-  drawNeck(ctx, figure)
+
+  if (!figure.ghost) {
+    drawFace(ctx, figure, radius)
+    if (figure.gender === "female") drawGlasses(ctx, figure, radius)
+  }
+  ctx.restore()
 }
 
 function drawFace(ctx: CanvasRenderingContext2D, figure: Figure, radius: number) {
-  const eyes = figure.view === "front" ? [-radius * 0.18, radius * 0.18] : [radius * 0.2]
-  ctx.fillStyle = figure.palette.face
+  const eyes = figure.view === "front" ? [-radius * 0.18, radius * 0.18] : [radius * 0.22]
+  ctx.fillStyle = "#f7f4f1"
   ctx.strokeStyle = figure.palette.face
   ctx.lineCap = "round"
   for (const eyeX of eyes) {
     ctx.beginPath()
-    ctx.ellipse(eyeX, radius * 0.02, radius * 0.055, radius * 0.07, 0, 0, Math.PI * 2)
+    ctx.ellipse(eyeX, radius * 0.04, radius * 0.11, radius * 0.07, 0, 0, Math.PI * 2)
     ctx.fill()
-    ctx.lineWidth = Math.max(1.6, radius * 0.07)
+    ctx.fillStyle = figure.palette.face
     ctx.beginPath()
-    ctx.moveTo(eyeX - radius * 0.12, -radius * 0.12)
-    ctx.lineTo(eyeX + radius * 0.12, -radius * 0.16)
+    ctx.ellipse(eyeX, radius * 0.045, radius * 0.035, radius * 0.04, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.fillStyle = "#f7f4f1"
+    ctx.strokeStyle = figure.palette.hair
+    ctx.lineWidth = Math.max(1.1, radius * 0.045)
+    ctx.beginPath()
+    ctx.moveTo(eyeX - radius * 0.12, -radius * 0.1)
+    ctx.quadraticCurveTo(eyeX, -radius * 0.16, eyeX + radius * 0.12, -radius * 0.1)
     ctx.stroke()
   }
 
-  ctx.lineWidth = Math.max(1.4, radius * 0.05)
+  ctx.strokeStyle = figure.palette.skinShade
+  ctx.lineWidth = Math.max(1.1, radius * 0.04)
   ctx.beginPath()
   if (figure.view === "front") {
     ctx.moveTo(0, radius * 0.16)
-    ctx.lineTo(radius * 0.02, radius * 0.32)
+    ctx.quadraticCurveTo(radius * 0.04, radius * 0.28, 0, radius * 0.34)
   } else {
-    ctx.moveTo(radius * 0.34, radius * 0.08)
-    ctx.lineTo(radius * 0.46, radius * 0.22)
+    ctx.moveTo(radius * 0.36, radius * 0.1)
+    ctx.quadraticCurveTo(radius * 0.5, radius * 0.2, radius * 0.4, radius * 0.28)
   }
   ctx.stroke()
 
+  ctx.strokeStyle = "#b56b62"
+  ctx.lineWidth = Math.max(1.2, radius * 0.045)
   ctx.beginPath()
   const mouthY = radius * 0.52
-  const mouthX = figure.view === "front" ? 0 : radius * 0.22
+  const mouthX = figure.view === "front" ? 0 : radius * 0.24
   if (figure.tone === "error" || figure.tone === "warning") {
-    ctx.moveTo(mouthX - radius * 0.12, mouthY + radius * 0.04)
-    ctx.quadraticCurveTo(mouthX, mouthY - radius * 0.02, mouthX + radius * 0.12, mouthY + radius * 0.04)
+    ctx.moveTo(mouthX - radius * 0.1, mouthY + radius * 0.03)
+    ctx.quadraticCurveTo(mouthX, mouthY - radius * 0.02, mouthX + radius * 0.1, mouthY + radius * 0.03)
   } else {
-    ctx.moveTo(mouthX - radius * 0.12, mouthY)
-    ctx.quadraticCurveTo(mouthX, mouthY + radius * 0.06, mouthX + radius * 0.12, mouthY)
+    ctx.moveTo(mouthX - radius * 0.1, mouthY)
+    ctx.quadraticCurveTo(mouthX, mouthY + radius * 0.045, mouthX + radius * 0.1, mouthY)
   }
   ctx.stroke()
+}
+
+function drawGlasses(ctx: CanvasRenderingContext2D, figure: Figure, radius: number) {
+  ctx.save()
+  ctx.strokeStyle = figure.palette.glass
+  ctx.lineWidth = Math.max(1.4, radius * 0.055)
+  ctx.lineCap = "round"
+  if (figure.view === "front") {
+    for (const eyeX of [-radius * 0.18, radius * 0.18]) {
+      ctx.beginPath()
+      ctx.ellipse(eyeX, radius * 0.04, radius * 0.16, radius * 0.13, 0, 0, Math.PI * 2)
+      ctx.stroke()
+    }
+    ctx.beginPath()
+    ctx.moveTo(-radius * 0.02, radius * 0.03)
+    ctx.lineTo(radius * 0.02, radius * 0.03)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(-radius * 0.34, radius * 0.02)
+    ctx.lineTo(-radius * 0.5, radius * 0.0)
+    ctx.moveTo(radius * 0.34, radius * 0.02)
+    ctx.lineTo(radius * 0.5, radius * 0.0)
+    ctx.stroke()
+  } else {
+    ctx.beginPath()
+    ctx.ellipse(radius * 0.26, radius * 0.05, radius * 0.2, radius * 0.16, 0, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.moveTo(radius * 0.06, radius * 0.03)
+    ctx.lineTo(-radius * 0.28, -radius * 0.02)
+    ctx.stroke()
+  }
+  ctx.restore()
 }
 
 function sideOffset(
@@ -905,7 +1134,7 @@ function drawSideBody(ctx: CanvasRenderingContext2D, figure: Figure) {
   const knee = sidePoint(figure.joints, figure.side, "Knee")
   if (!outline || !shoulder || !hip || !knee) return
 
-  fillShape(ctx, figure, figure.palette.skin, () => tracePoints(ctx, outline))
+  fillShape(ctx, figure, legColor(figure), () => tracePoints(ctx, outline))
 
   ctx.save()
   tracePoints(ctx, outline)
@@ -919,10 +1148,12 @@ function drawSideBody(ctx: CanvasRenderingContext2D, figure: Figure) {
   ctx.fillStyle = figure.palette.jersey
   ctx.fillRect(left, shoulder.y - figure.scale * 0.25, right - left, jerseyBottom.y - shoulder.y + figure.scale * 0.3)
 
-  const shortsTop = { x: hip.x, y: jerseyBottom.y - figure.scale * 0.04 }
-  const shortsBottom = lerp(hip, knee, 0.42)
-  ctx.fillStyle = figure.palette.bottoms
-  ctx.fillRect(left, shortsTop.y, right - left, Math.max(8, shortsBottom.y - shortsTop.y))
+  if (figure.gender === "male") {
+    const shortsTop = { x: hip.x, y: jerseyBottom.y - figure.scale * 0.02 }
+    const shortsBottom = lerp(hip, knee, 0.4)
+    ctx.fillStyle = figure.palette.bottoms
+    ctx.fillRect(left, shortsTop.y, right - left, Math.max(8, shortsBottom.y - shortsTop.y))
+  }
   ctx.restore()
 
   // Redraw the outline so clothing fills stay inside one continuous body.
@@ -1046,11 +1277,10 @@ function drawSideFigure(ctx: CanvasRenderingContext2D, figure: Figure) {
   drawSideArm(ctx, figure)
   // Shoulder cap covers the arm root after the arm outline is drawn.
   drawSideShoulder(ctx, figure)
-  // Neck covers the arm root so the join does not read as a collar ring.
+  // Neck and collar sit under the head so hair and the jaw stay visible.
   drawNeck(ctx, figure)
-  // Head last so a raised arm does not hide the face.
-  drawHead(ctx, figure)
   drawSideCollar(ctx, figure)
+  drawHead(ctx, figure)
 }
 
 export function drawBuddyCharacter(
