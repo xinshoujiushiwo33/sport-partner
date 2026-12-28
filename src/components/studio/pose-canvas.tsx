@@ -7,6 +7,7 @@ import {
   drawBuddyCharacter,
   jointsFromGhost,
   jointsFromLandmarks,
+  type BuddyGender,
 } from "./buddy-draw"
 
 type PoseCanvasProps = {
@@ -16,6 +17,7 @@ type PoseCanvasProps = {
   mirror: boolean
   tone: CueTone
   demo: boolean
+  gender: BuddyGender
 }
 
 function drawCourt(ctx: CanvasRenderingContext2D, width: number, height: number) {
@@ -75,6 +77,7 @@ export function drawPoseScene(
       variant: "ghost",
       tone: "info",
       opacity: liveCamera ? 0.78 : 0.95,
+      gender: props.gender,
     })
   }
 
@@ -83,6 +86,7 @@ export function drawPoseScene(
       variant: "live",
       tone: props.tone,
       opacity: liveCamera ? 0.82 : 1,
+      gender: props.gender,
     })
   }
 }

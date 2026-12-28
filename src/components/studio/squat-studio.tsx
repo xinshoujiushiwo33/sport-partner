@@ -51,6 +51,7 @@ import {
   readVoicePreference,
   writeVoicePreference,
 } from "@/lib/voice/coach-voice"
+import { BUDDY_NAMES, type BuddyGender } from "./buddy-draw"
 import { BuddyMascot } from "./buddy-mascot"
 import { drawPoseScene } from "./pose-canvas"
 
@@ -129,6 +130,8 @@ export function SquatStudio() {
   const mirrorRef = useRef(true)
   const pausedRef = useRef(false)
   const demoFaultRef = useRef(false)
+  const genderRef = useRef<BuddyGender>("male")
+  const characterReadyRef = useRef(false)
   const demoStartedAtRef = useRef(0)
   const sessionStartedAtRef = useRef<string | null>(null)
   const lastSpokenCueRef = useRef("")
@@ -141,6 +144,7 @@ export function SquatStudio() {
   const [mirror, setMirror] = useState(true)
   const [paused, setPaused] = useState(false)
   const [demoFault, setDemoFault] = useState(false)
+  const [gender, setGender] = useState<BuddyGender>("male")
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user")
   const [modelState, setModelState] = useState<"idle" | "loading" | "ready" | "error">(
@@ -222,6 +226,11 @@ export function SquatStudio() {
     demoFaultRef.current = demoFault
   }, [demoFault])
   useEffect(() => {
+    genderRef.current = gender
+    if (!characterReadyRef.current) return
+    window.localStorage.setItem("squat-cue.character", gender)
+  }, [gender])
+  useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
       const enabled = readVoicePreference()
       setVoiceEnabled(enabled)
@@ -231,6 +240,11 @@ export function SquatStudio() {
       if (storedExercise === "squat" || storedExercise === "overhead-press") {
         setExercise(storedExercise)
       }
+      const storedCharacter = window.localStorage.getItem("squat-cue.character")
+      if (storedCharacter === "male" || storedCharacter === "female") {
+        setGender(storedCharacter)
+      }
+      characterReadyRef.current = true
     })
     return () => window.cancelAnimationFrame(frameId)
   }, [])
@@ -361,6 +375,7 @@ export function SquatStudio() {
               mirror: mirrorRef.current,
               tone: "info",
               demo: modeRef.current === "demo",
+              gender: genderRef.current,
             })
             return
           }
@@ -406,6 +421,7 @@ export function SquatStudio() {
               mirror: mirrorRef.current,
               tone: "info",
               demo: false,
+              gender: genderRef.current,
             })
             return
           }
@@ -441,6 +457,7 @@ export function SquatStudio() {
             mirror: modeRef.current === "camera" ? mirrorRef.current : false,
             tone: analysis.cue.tone,
             demo: modeRef.current === "demo",
+            gender: genderRef.current,
           })
           if (now - lastUiUpdate > 80) {
             lastUiUpdate = now
@@ -538,10 +555,12 @@ export function SquatStudio() {
       <header className="shrink-0 px-4 pt-3 sm:px-6">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <BuddyMascot className="size-14 shrink-0" />
+            <BuddyMascot className="size-14 shrink-0" gender={gender} />
             <div>
               <h1 className="game-title text-2xl leading-none sm:text-3xl">健身搭子</h1>
-              <p className="mt-1 text-xs font-medium text-[#b7d4f5]">橙豆陪你练，画面不会上传</p>
+              <p className="mt-1 text-xs font-medium text-[#b7d4f5]">
+                {BUDDY_NAMES[gender]}陪你练
+              </p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -606,6 +625,21 @@ export function SquatStudio() {
                 </TabsTrigger>
               </TabsList>
             </Tabs>
+            <Tabs
+              value={gender}
+              onValueChange={(value) => {
+                if (value === "male" || value === "female") setGender(value)
+              }}
+            >
+              <TabsList className="game-tab-list h-12 p-1">
+                <TabsTrigger value="male" className="game-tab-trigger px-4">
+                  阿冲
+                </TabsTrigger>
+                <TabsTrigger value="female" className="game-tab-trigger px-4">
+                  小桃
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
           <p className="text-sm font-medium text-[#b7d4f5]">{viewHint}</p>
         </div>
@@ -633,13 +667,33 @@ export function SquatStudio() {
               </div>
               {mode === "idle" ? (
                 <div className="absolute inset-0 flex items-end bg-gradient-to-t from-[#071428] via-[#071428]/50 to-transparent p-4 sm:items-center sm:justify-center sm:bg-[#071428]/35 sm:p-8">
-                  <div className="game-panel max-h-full w-full max-w-md overflow-y-auto rounded-[18px] p-4 sm:p-6">
-                    <div className="mb-3 flex items-center gap-3">
-                      <BuddyMascot className="size-14 shrink-0 sm:size-16" />
-                      <p className="text-sm font-black leading-5 text-[#ffe14a]">橙豆已经上场，今天练什么？</p>
+                  <div className="game-panel max-h-full w-full max-w-md overflow-y-auto rounded-[18px] p-3 sm:p-6">
+                    <div className="mb-2 flex items-center gap-3 sm:mb-3">
+                      <BuddyMascot className="size-12 shrink-0 sm:size-16" gender={gender} />
+                      <p className="text-sm font-black leading-5 text-[#ffe14a]">
+                        {BUDDY_NAMES[gender]}已经上场，今天练什么？
+                      </p>
+                    </div>
+                    <div className="mb-2 grid grid-cols-2 gap-2 sm:mb-3">
+                      {(["male", "female"] as const).map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => setGender(option)}
+                          aria-pressed={gender === option}
+                          className={`flex items-center gap-2 rounded-xl border-[3px] px-2 py-1.5 text-left sm:py-2 ${
+                            gender === option
+                              ? "border-[#071428] bg-[#ff7a1a] text-[#1a1208]"
+                              : "border-[#071428] bg-[#0d274d] text-[#d7ecff]"
+                          }`}
+                        >
+                          <BuddyMascot className="size-8 shrink-0 sm:size-10" gender={option} />
+                          <span className="text-sm font-black">{BUDDY_NAMES[option]}</span>
+                        </button>
+                      ))}
                     </div>
                     <p className="text-xs font-black tracking-[0.18em] text-[#ffe14a]">今天练什么</p>
-                    <h2 className="game-title mt-2 text-3xl">
+                    <h2 className="game-title mt-1 text-3xl sm:mt-2">
                       {exercise === "overhead-press" ? "肩上推举" : "深蹲"}
                       <span className="ml-2 text-lg text-[#b7d4f5]">
                         {view === "front" ? "正面" : "侧面"}
@@ -652,7 +706,7 @@ export function SquatStudio() {
                         ? "先把双手举到肩前完成标定。"
                         : "先站直两秒完成标定。"}
                     </p>
-                    <div className="mt-4 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap gap-2 sm:mt-4">
                       <Button
                         size="lg"
                         onClick={() => void startCamera(facingMode)}
@@ -678,7 +732,7 @@ export function SquatStudio() {
                 <div
                   className={`mx-3 mb-3 text-sm sm:mx-4 sm:text-base ${cueClass(frame.cue.tone)}`}
                 >
-                  <BuddyMascot className="size-10 shrink-0" />
+                  <BuddyMascot className="size-10 shrink-0" gender={gender} />
                   <span className="game-cue-tag">{cueHitLabel(frame.cue.tone)}</span>
                   <span className="font-bold leading-6">{frame.cue.text}</span>
                 </div>

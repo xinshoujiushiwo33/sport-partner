@@ -2,6 +2,13 @@ import { POSE, type Landmark, type Point } from "@/lib/pose/types"
 import type { CueTone } from "@/lib/squat/analyze"
 import type { GhostPose } from "@/lib/squat/ghost"
 
+export type BuddyGender = "male" | "female"
+
+export const BUDDY_NAMES: Record<BuddyGender, string> = {
+  male: "阿冲",
+  female: "小桃",
+}
+
 export type BuddyJoints = {
   nose: Point | null
   leftShoulder: Point | null
@@ -27,6 +34,19 @@ type BuddyStyle = {
   tone: CueTone
   opacity: number
   outlineOnly?: boolean
+  gender?: BuddyGender
+}
+
+type BuddyPalette = {
+  skin: string
+  hair: string
+  jersey: string
+  bottoms: string
+  shoe: string
+  accent: string
+  blush: string
+  bow: string
+  mark: string
 }
 
 const INK = "#071428"
@@ -153,6 +173,60 @@ function toneAccent(tone: CueTone): string {
   return "#3ec6ff"
 }
 
+function paletteFor(gender: BuddyGender, style: BuddyStyle): BuddyPalette {
+  const ghost = style.variant === "ghost"
+  if (style.outlineOnly) {
+    return {
+      skin: "rgba(138, 220, 255, 0.02)",
+      hair: "rgba(62, 198, 255, 0.02)",
+      jersey: "rgba(62, 198, 255, 0.02)",
+      bottoms: "rgba(62, 198, 255, 0.02)",
+      shoe: "rgba(138, 220, 255, 0.02)",
+      accent: "rgba(138, 220, 255, 0.02)",
+      blush: "rgba(255, 122, 160, 0.02)",
+      bow: "rgba(255, 225, 74, 0.02)",
+      mark: gender === "female" ? "桃" : "冲",
+    }
+  }
+  if (ghost) {
+    return {
+      skin: "rgba(138, 220, 255, 0.28)",
+      hair: "rgba(62, 198, 255, 0.55)",
+      jersey: "rgba(62, 198, 255, 0.28)",
+      bottoms: "rgba(62, 198, 255, 0.24)",
+      shoe: "rgba(138, 220, 255, 0.4)",
+      accent: "#8adcff",
+      blush: "rgba(138, 220, 255, 0.2)",
+      bow: "#8adcff",
+      mark: gender === "female" ? "桃" : "冲",
+    }
+  }
+  if (gender === "female") {
+    return {
+      skin: "#ffe0c8",
+      hair: "#6b3a2a",
+      jersey: "#ff6b9d",
+      bottoms: "#5dffd2",
+      shoe: "#ffe14a",
+      accent: toneAccent(style.tone),
+      blush: "#ff9bb3",
+      bow: "#ffe14a",
+      mark: "桃",
+    }
+  }
+  return {
+    skin: "#ffd7b0",
+    hair: "#3a2418",
+    jersey: "#ff7a1a",
+    bottoms: "#1d4f9a",
+    shoe: "#3dff8a",
+    accent: toneAccent(style.tone),
+    blush: "#ffb08a",
+    bow: "#ffe14a",
+    mark: "冲",
+  }
+}
+
 function drawCapsule(
   ctx: CanvasRenderingContext2D,
   from: Point,
@@ -240,15 +314,72 @@ function drawShoe(
   ctx.restore()
 }
 
+function drawHairBack(
+  ctx: CanvasRenderingContext2D,
+  gender: BuddyGender,
+  radius: number,
+  hair: string,
+  bow: string,
+  view: "left" | "right" | "both",
+  dashed: boolean,
+) {
+  ctx.save()
+  if (dashed) ctx.setLineDash([8, 6])
+  ctx.fillStyle = hair
+  ctx.strokeStyle = INK
+  ctx.lineWidth = 4
+  ctx.lineJoin = "round"
+
+  if (gender === "female") {
+    const side = view === "right" ? 1 : -1
+    if (view === "both") {
+      for (const dir of [-1, 1]) {
+        ctx.beginPath()
+        ctx.ellipse(dir * radius * 1.18, radius * 0.18, radius * 0.34, radius * 0.72, dir * 0.35, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.stroke()
+        ctx.beginPath()
+        ctx.arc(dir * radius * 0.92, -radius * 0.42, radius * 0.16, 0, Math.PI * 2)
+        ctx.fillStyle = bow
+        ctx.fill()
+        ctx.stroke()
+        ctx.fillStyle = hair
+      }
+    } else {
+      ctx.beginPath()
+      ctx.ellipse(side * radius * 1.05, radius * 0.22, radius * 0.32, radius * 0.78, side * 0.4, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(side * radius * 0.78, -radius * 0.38, radius * 0.16, 0, Math.PI * 2)
+      ctx.fillStyle = bow
+      ctx.fill()
+      ctx.stroke()
+    }
+  } else {
+    ctx.beginPath()
+    ctx.moveTo(-radius * 0.18, -radius * 0.92)
+    ctx.quadraticCurveTo(-radius * 0.02, -radius * 1.55, radius * 0.22, -radius * 0.95)
+    ctx.quadraticCurveTo(radius * 0.42, -radius * 1.42, radius * 0.18, -radius * 0.78)
+    ctx.closePath()
+    ctx.fill()
+    ctx.stroke()
+  }
+  ctx.restore()
+}
+
 function drawHead(
   ctx: CanvasRenderingContext2D,
   joints: BuddyJoints,
   scale: number,
   style: BuddyStyle,
+  gender: BuddyGender,
+  palette: BuddyPalette,
+  view: "left" | "right" | "both",
 ) {
   const shoulderMid = midpoint(joints.leftShoulder, joints.rightShoulder)
   const head = joints.nose ?? (shoulderMid
-    ? { x: shoulderMid.x, y: shoulderMid.y - scale * 1.15 }
+    ? { x: shoulderMid.x, y: shoulderMid.y - scale * 1.2 }
     : null)
   if (!head) return
 
@@ -259,77 +390,135 @@ function drawHead(
           joints.rightShoulder.x - joints.leftShoulder.x,
         )
       : 0
-  const radius = scale * 0.92
+  const radius = scale * 1.02
   const ghost = style.variant === "ghost"
-  const skin = style.outlineOnly
-    ? "rgba(138, 220, 255, 0.02)"
-    : ghost
-      ? "rgba(138, 220, 255, 0.28)"
-      : "#ffd7b0"
-  const hair = style.outlineOnly
-    ? "rgba(62, 198, 255, 0.02)"
-    : ghost
-      ? "rgba(62, 198, 255, 0.55)"
-      : "#1b1a22"
-  const band = style.outlineOnly ? "rgba(138, 220, 255, 0.02)" : ghost ? "#8adcff" : "#ffe14a"
 
   ctx.save()
   ctx.globalAlpha *= style.opacity
-  ctx.translate(head.x, head.y - radius * 0.18)
+  ctx.translate(head.x, head.y - radius * 0.16)
   ctx.rotate(tilt * 0.35)
+
+  drawHairBack(ctx, gender, radius, palette.hair, palette.bow, view, ghost)
+
   if (ghost) ctx.setLineDash([8, 6])
-
-  ctx.beginPath()
-  ctx.moveTo(-radius * 0.15, -radius * 0.95)
-  ctx.quadraticCurveTo(radius * 0.05, -radius * 1.45, radius * 0.28, -radius * 0.9)
-  ctx.quadraticCurveTo(radius * 0.02, -radius * 1.15, -radius * 0.15, -radius * 0.95)
-  ctx.fillStyle = hair
-  ctx.fill()
-  ctx.strokeStyle = INK
-  ctx.lineWidth = 4
-  ctx.stroke()
-
   ctx.beginPath()
   ctx.arc(0, 0, radius, 0, Math.PI * 2)
-  ctx.fillStyle = skin
+  ctx.fillStyle = palette.skin
   ctx.fill()
   ctx.strokeStyle = INK
   ctx.lineWidth = 5
   ctx.stroke()
 
   ctx.beginPath()
-  ctx.ellipse(0, -radius * 0.18, radius * 1.02, radius * 0.28, 0, Math.PI, Math.PI * 2)
-  ctx.fillStyle = band
+  ctx.ellipse(0, -radius * 0.42, radius * 0.92, radius * 0.42, 0, Math.PI, Math.PI * 2)
+  ctx.fillStyle = palette.hair
   ctx.fill()
   ctx.stroke()
 
+  if (gender === "male") {
+    ctx.beginPath()
+    ctx.moveTo(-radius * 0.12, -radius * 0.78)
+    ctx.quadraticCurveTo(radius * 0.08, -radius * 1.28, radius * 0.34, -radius * 0.72)
+    ctx.fillStyle = palette.hair
+    ctx.fill()
+    ctx.stroke()
+  } else {
+    ctx.beginPath()
+    ctx.moveTo(-radius * 0.55, -radius * 0.18)
+    ctx.quadraticCurveTo(-radius * 0.2, -radius * 0.72, radius * 0.08, -radius * 0.28)
+    ctx.quadraticCurveTo(-radius * 0.18, -radius * 0.42, -radius * 0.55, -radius * 0.18)
+    ctx.fillStyle = palette.hair
+    ctx.fill()
+  }
+
   if (!ghost) {
     ctx.setLineDash([])
-    ctx.fillStyle = INK
+    ctx.fillStyle = palette.blush
     ctx.beginPath()
-    ctx.arc(-radius * 0.32, radius * 0.02, radius * 0.1, 0, Math.PI * 2)
-    ctx.arc(radius * 0.32, radius * 0.02, radius * 0.1, 0, Math.PI * 2)
+    ctx.ellipse(-radius * 0.46, radius * 0.22, radius * 0.16, radius * 0.1, 0, 0, Math.PI * 2)
+    ctx.ellipse(radius * 0.46, radius * 0.22, radius * 0.16, radius * 0.1, 0, 0, Math.PI * 2)
     ctx.fill()
-    ctx.fillStyle = "#fff"
-    ctx.beginPath()
-    ctx.arc(-radius * 0.28, -radius * 0.02, radius * 0.035, 0, Math.PI * 2)
-    ctx.arc(radius * 0.36, -radius * 0.02, radius * 0.035, 0, Math.PI * 2)
-    ctx.fill()
+
+    const eyeY = radius * 0.02
+    for (const eyeX of [-radius * 0.3, radius * 0.3]) {
+      ctx.fillStyle = "#fff"
+      ctx.beginPath()
+      ctx.ellipse(eyeX, eyeY, radius * 0.16, radius * 0.2, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.strokeStyle = INK
+      ctx.lineWidth = 3
+      ctx.stroke()
+      ctx.fillStyle = INK
+      ctx.beginPath()
+      ctx.arc(eyeX + radius * 0.02, eyeY + radius * 0.03, radius * 0.09, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.fillStyle = "#fff"
+      ctx.beginPath()
+      ctx.arc(eyeX + radius * 0.05, eyeY - radius * 0.02, radius * 0.035, 0, Math.PI * 2)
+      ctx.fill()
+      if (gender === "female") {
+        ctx.strokeStyle = INK
+        ctx.lineWidth = 2.4
+        ctx.beginPath()
+        ctx.moveTo(eyeX - radius * 0.14, eyeY - radius * 0.16)
+        ctx.quadraticCurveTo(eyeX, eyeY - radius * 0.28, eyeX + radius * 0.14, eyeY - radius * 0.16)
+        ctx.stroke()
+      }
+    }
 
     ctx.strokeStyle = INK
     ctx.lineWidth = 3
     ctx.beginPath()
     if (style.tone === "error") {
-      ctx.arc(0, radius * 0.42, radius * 0.16, 0, Math.PI * 2)
+      ctx.arc(0, radius * 0.46, radius * 0.14, 0, Math.PI * 2)
     } else if (style.tone === "warning") {
-      ctx.moveTo(-radius * 0.22, radius * 0.38)
-      ctx.lineTo(radius * 0.22, radius * 0.38)
+      ctx.moveTo(-radius * 0.2, radius * 0.42)
+      ctx.lineTo(radius * 0.2, radius * 0.42)
     } else {
-      ctx.arc(0, radius * 0.22, radius * 0.28, 0.15 * Math.PI, 0.85 * Math.PI)
+      ctx.arc(0, radius * 0.24, radius * 0.28, 0.18 * Math.PI, 0.82 * Math.PI)
     }
     ctx.stroke()
   }
 
+  ctx.restore()
+}
+
+function drawBottoms(
+  ctx: CanvasRenderingContext2D,
+  leftHip: Point,
+  rightHip: Point,
+  scale: number,
+  gender: BuddyGender,
+  fill: string,
+  ghost: boolean,
+  view: "left" | "right" | "both",
+) {
+  const widen = view === "both" ? scale * 0.12 : scale * 0.38
+  const drop = gender === "female" ? scale * 0.46 : scale * 0.5
+  ctx.save()
+  if (ghost) ctx.setLineDash([10, 8])
+  ctx.beginPath()
+  ctx.moveTo(leftHip.x - widen, leftHip.y)
+  ctx.lineTo(rightHip.x + widen, rightHip.y)
+  if (gender === "female") {
+    ctx.lineTo(rightHip.x + widen * 1.35, rightHip.y + drop)
+    ctx.quadraticCurveTo(
+      (leftHip.x + rightHip.x) / 2,
+      rightHip.y + drop + scale * 0.12,
+      leftHip.x - widen * 1.35,
+      leftHip.y + drop,
+    )
+  } else {
+    ctx.lineTo(rightHip.x + widen * 0.55, rightHip.y + drop)
+    ctx.lineTo(leftHip.x - widen * 0.55, leftHip.y + drop)
+  }
+  ctx.closePath()
+  ctx.fillStyle = fill
+  ctx.strokeStyle = ghost ? "#8adcff" : INK
+  ctx.lineWidth = ghost ? 4 : 5
+  ctx.lineJoin = "round"
+  ctx.fill()
+  ctx.stroke()
   ctx.restore()
 }
 
@@ -338,6 +527,7 @@ export function drawBuddyCharacter(
   joints: BuddyJoints,
   style: BuddyStyle,
 ) {
+  const gender = style.gender ?? "male"
   const view = pickSide(joints)
   const shoulderMid = midpoint(joints.leftShoulder, joints.rightShoulder)
   const hipMid = midpoint(joints.leftHip, joints.rightHip)
@@ -355,27 +545,7 @@ export function drawBuddyCharacter(
   )
   const ghost = style.variant === "ghost"
   const dashed = ghost
-  const jersey = style.outlineOnly
-    ? "rgba(62, 198, 255, 0.02)"
-    : ghost
-      ? "rgba(62, 198, 255, 0.28)"
-      : "#ff7a1a"
-  const shorts = style.outlineOnly
-    ? "rgba(62, 198, 255, 0.02)"
-    : ghost
-      ? "rgba(62, 198, 255, 0.24)"
-      : "#1d4f9a"
-  const skin = style.outlineOnly
-    ? "rgba(138, 220, 255, 0.02)"
-    : ghost
-      ? "rgba(138, 220, 255, 0.34)"
-      : "#ffd7b0"
-  const shoe = style.outlineOnly
-    ? "rgba(138, 220, 255, 0.02)"
-    : ghost
-      ? "rgba(138, 220, 255, 0.4)"
-      : "#3dff8a"
-  const accent = ghost ? "#8adcff" : toneAccent(style.tone)
+  const palette = paletteFor(gender, style)
   const limbBoost = ghost ? 1.18 : 1
 
   ctx.save()
@@ -383,20 +553,32 @@ export function drawBuddyCharacter(
 
   const sides: Array<"left" | "right"> = view === "both" ? ["left", "right"] : [view]
   for (const side of sides) {
+    const hip = sidePoint(joints, side, "Hip")
+    const knee = sidePoint(joints, side, "Knee")
     drawLimb(
       ctx,
-      sidePoint(joints, side, "Hip"),
-      sidePoint(joints, side, "Knee"),
+      hip,
+      knee,
       scale * 0.28 * limbBoost,
-      shorts,
+      palette.skin,
       dashed,
     )
+    if (gender === "male" && hip && knee) {
+      drawLimb(
+        ctx,
+        hip,
+        { x: hip.x + (knee.x - hip.x) * 0.42, y: hip.y + (knee.y - hip.y) * 0.42 },
+        scale * 0.3 * limbBoost,
+        palette.bottoms,
+        dashed,
+      )
+    }
     drawLimb(
       ctx,
       sidePoint(joints, side, "Knee"),
       sidePoint(joints, side, "Ankle"),
       scale * 0.24 * limbBoost,
-      skin,
+      palette.skin,
       dashed,
     )
     drawShoe(
@@ -405,7 +587,7 @@ export function drawBuddyCharacter(
       sidePoint(joints, side, "Heel"),
       sidePoint(joints, side, "Foot"),
       scale,
-      shoe,
+      palette.shoe,
       dashed,
     )
   }
@@ -421,10 +603,10 @@ export function drawBuddyCharacter(
     ctx.beginPath()
     ctx.moveTo(leftShoulder.x - widen, leftShoulder.y)
     ctx.lineTo(rightShoulder.x + widen, rightShoulder.y)
-    ctx.lineTo(rightHip.x + widen * 0.7, rightHip.y + scale * 0.18)
-    ctx.lineTo(leftHip.x - widen * 0.7, leftHip.y + scale * 0.18)
+    ctx.lineTo(rightHip.x + widen * 0.7, rightHip.y + scale * 0.12)
+    ctx.lineTo(leftHip.x - widen * 0.7, leftHip.y + scale * 0.12)
     ctx.closePath()
-    ctx.fillStyle = jersey
+    ctx.fillStyle = palette.jersey
     ctx.strokeStyle = ghost ? "#8adcff" : INK
     ctx.lineWidth = ghost ? 4 : 5
     ctx.lineJoin = "round"
@@ -438,9 +620,12 @@ export function drawBuddyCharacter(
       ctx.font = `900 ${Math.round(scale * 0.7)}px sans-serif`
       ctx.textAlign = "center"
       ctx.textBaseline = "middle"
-      ctx.fillText("搭", (shoulderMid.x + hipMid.x) / 2, (shoulderMid.y + hipMid.y) / 2)
+      ctx.fillText(palette.mark, (shoulderMid.x + hipMid.x) / 2, (shoulderMid.y + hipMid.y) / 2)
       ctx.restore()
     }
+  }
+  if (leftHip && rightHip) {
+    drawBottoms(ctx, leftHip, rightHip, scale, gender, palette.bottoms, ghost, view)
   }
 
   for (const side of sides) {
@@ -449,7 +634,7 @@ export function drawBuddyCharacter(
       sidePoint(joints, side, "Shoulder"),
       sidePoint(joints, side, "Elbow"),
       scale * 0.22 * limbBoost,
-      jersey,
+      palette.jersey,
       dashed,
     )
     drawLimb(
@@ -457,20 +642,20 @@ export function drawBuddyCharacter(
       sidePoint(joints, side, "Elbow"),
       sidePoint(joints, side, "Wrist"),
       scale * 0.2 * limbBoost,
-      skin,
+      palette.skin,
       dashed,
     )
     const wrist = sidePoint(joints, side, "Wrist")
-    if (wrist) drawJoint(ctx, wrist, scale * 0.2, skin, dashed)
+    if (wrist) drawJoint(ctx, wrist, scale * 0.2, palette.skin, dashed)
   }
 
-  drawHead(ctx, joints, scale, style)
+  drawHead(ctx, joints, scale, style, gender, palette, view)
 
   for (const side of sides) {
     const knee = sidePoint(joints, side, "Knee")
     const elbow = sidePoint(joints, side, "Elbow")
-    if (knee) drawJoint(ctx, knee, scale * 0.16, accent, dashed)
-    if (elbow) drawJoint(ctx, elbow, scale * 0.16, accent, dashed)
+    if (knee) drawJoint(ctx, knee, scale * 0.16, palette.accent, dashed)
+    if (elbow) drawJoint(ctx, elbow, scale * 0.16, palette.accent, dashed)
   }
 
   ctx.restore()
