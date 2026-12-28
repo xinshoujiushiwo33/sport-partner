@@ -38,17 +38,25 @@ export function drawPoseScene(
     ctx.drawImage(props.video, 0, 0, width, height)
     ctx.restore()
   } else {
-    const gradient = ctx.createLinearGradient(0, 0, 0, height)
-    gradient.addColorStop(0, "#10231c")
-    gradient.addColorStop(1, "#07110d")
+    const gradient = ctx.createLinearGradient(0, 0, width, height)
+    gradient.addColorStop(0, "#2a211c")
+    gradient.addColorStop(0.55, "#171310")
+    gradient.addColorStop(1, "#100e0c")
     ctx.fillStyle = gradient
     ctx.fillRect(0, 0, width, height)
-    ctx.strokeStyle = "rgba(125, 211, 252, 0.12)"
+    ctx.strokeStyle = "rgba(255, 90, 54, 0.08)"
     ctx.lineWidth = 1
-    for (let x = 0; x < width; x += 36) {
+    for (let x = 0; x < width; x += 42) {
       ctx.beginPath()
       ctx.moveTo(x, 0)
       ctx.lineTo(x, height)
+      ctx.stroke()
+    }
+    ctx.strokeStyle = "rgba(214, 255, 74, 0.05)"
+    for (let y = 0; y < height; y += 42) {
+      ctx.beginPath()
+      ctx.moveTo(0, y)
+      ctx.lineTo(width, y)
       ctx.stroke()
     }
   }

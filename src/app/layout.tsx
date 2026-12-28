@@ -1,11 +1,17 @@
 import type { Metadata } from "next"
-import { Noto_Sans_SC } from "next/font/google"
+import { Noto_Sans_SC, Oswald } from "next/font/google"
 import "./globals.css"
 
 const notoSansSC = Noto_Sans_SC({
   subsets: ["latin"],
   weight: ["400", "500", "700"],
   variable: "--font-noto-sans-sc",
+})
+
+const oswald = Oswald({
+  subsets: ["latin"],
+  weight: ["500", "600"],
+  variable: "--font-oswald",
 })
 
 export const metadata: Metadata = {
@@ -18,7 +24,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html
       lang="zh-CN"
-      className={`${notoSansSC.variable} dark h-full antialiased`}
+      className={`${notoSansSC.variable} ${oswald.variable} dark h-full antialiased`}
     >
       <head>
         <meta property="og:title" content="健身搭子" />
@@ -28,7 +34,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <meta property="og:image:height" content="630" />
         <meta name="twitter:card" content="summary_large_image" />
       </head>
-      <body className="min-h-full flex flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col overflow-x-hidden font-sans lg:h-full lg:overflow-hidden">{children}</body>
     </html>
   )
 }
