@@ -76,7 +76,7 @@ export function drawPoseScene(
     drawBuddyCharacter(ctx, jointsFromGhost(props.ghost, mapX, mapY), {
       variant: "ghost",
       tone: "info",
-      opacity: liveCamera ? 0.78 : 0.95,
+      opacity: liveCamera ? 0.88 : 1,
       gender: props.gender,
     })
   }
