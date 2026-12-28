@@ -45,7 +45,7 @@ import {
   type SquatFrameResult,
 } from "@/lib/squat/analyze"
 import { demoSquatLandmarks } from "@/lib/squat/demo"
-import { buildStandardGhost } from "@/lib/squat/ghost"
+import { buildStandardGhost, type GhostPose } from "@/lib/squat/ghost"
 import {
   CoachVoice,
   readVoicePreference,
@@ -136,6 +136,8 @@ export function SquatStudio() {
   const lastSpokenCueRef = useRef("")
   const lastSpokenRepRef = useRef(0)
   const lastCalibratedRef = useRef(false)
+  const lastGhostRef = useRef<GhostPose | null>(null)
+  const lastToneRef = useRef<CueTone>("info")
 
   const [mode, setMode] = useState<SessionMode>("idle")
   const [exercise, setExercise] = useState<ExerciseId>("squat")
@@ -370,9 +372,9 @@ export function SquatStudio() {
             drawPoseScene(canvas, {
               video: modeRef.current === "camera" ? videoRef.current : null,
               landmarks: landmarksRef.current,
-              ghost: null,
+              ghost: modeRef.current === "demo" ? lastGhostRef.current : null,
               mirror: mirrorRef.current,
-              tone: "info",
+              tone: lastToneRef.current,
               demo: modeRef.current === "demo",
               gender: genderRef.current,
             })
@@ -448,6 +450,8 @@ export function SquatStudio() {
                     "kneeAngle" in analysis.metrics ? analysis.metrics.kneeAngle : 160,
                   )
               : null
+          lastGhostRef.current = ghost
+          lastToneRef.current = analysis.cue.tone
 
           drawPoseScene(canvas, {
             video: modeRef.current === "camera" ? videoRef.current : null,
