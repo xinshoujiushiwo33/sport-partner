@@ -126,25 +126,26 @@
 }
 
 .game-panel {
-  border: 3px solid var(--game-ink);
+  border: 4px solid var(--game-ink);
   background: linear-gradient(180deg, #1a4a8c 0%, #12305c 100%);
   box-shadow:
-    0 5px 0 var(--game-ink),
+    0 7px 0 var(--game-ink),
     inset 0 1px 0 rgb(255 255 255 / 18%);
 }
 
 .game-stage {
-  border: 4px solid var(--game-ink);
+  border: 5px solid var(--game-ink);
   background: #071428;
   box-shadow:
-    0 0 0 3px #3ec6ff,
-    0 8px 0 var(--game-ink);
+    0 0 0 4px #3ec6ff,
+    0 10px 0 var(--game-ink);
 }
 
 .game-chip {
-  border: 2px solid var(--game-ink);
-  background: rgb(7 20 40 / 78%);
-  box-shadow: 0 3px 0 var(--game-ink);
+  border: 3px solid var(--game-ink);
+  border-radius: 0.45rem;
+  background: rgb(7 20 40 / 82%);
+  box-shadow: 0 4px 0 var(--game-ink);
   color: #f4fbff;
 }
 
@@ -152,11 +153,11 @@
   display: grid;
   place-items: center;
   min-width: 4.4rem;
-  border: 3px solid var(--game-ink);
-  border-radius: 1.15rem;
+  border: 4px solid var(--game-ink);
+  border-radius: 0.7rem;
   background: linear-gradient(180deg, #ffe14a 0%, #ffb020 100%);
   box-shadow:
-    0 4px 0 var(--game-ink),
+    0 5px 0 var(--game-ink),
     inset 0 1px 0 rgb(255 255 255 / 45%);
   color: #1a1208;
 }
@@ -177,22 +178,22 @@
   display: flex;
   align-items: center;
   gap: 0.7rem;
-  border: 3px solid var(--game-ink);
-  border-radius: 1.1rem;
-  padding: 0.65rem 0.85rem;
-  box-shadow: 0 5px 0 var(--game-ink);
+  border: 4px solid var(--game-ink);
+  border-radius: 0.7rem;
+  padding: 0.45rem 0.75rem;
+  box-shadow: 0 6px 0 var(--game-ink);
   animation: cue-pop 280ms ease-out;
 }
 
 .game-cue-tag {
   flex-shrink: 0;
-  border: 2px solid var(--game-ink);
-  border-radius: 999px;
+  border: 3px solid var(--game-ink);
+  border-radius: 0.4rem;
   padding: 0.15rem 0.55rem;
   font-family: var(--font-display);
   font-size: 0.78rem;
   letter-spacing: 0.08em;
-  box-shadow: 0 2px 0 var(--game-ink);
+  box-shadow: 0 3px 0 var(--game-ink);
 }
 
 .game-cue-good {
@@ -236,9 +237,10 @@
 }
 
 .game-tab-list {
-  border: 3px solid var(--game-ink) !important;
+  border: 4px solid var(--game-ink) !important;
+  border-radius: 0.45rem !important;
   background: #0d274d !important;
-  box-shadow: 0 4px 0 var(--game-ink);
+  box-shadow: 0 6px 0 var(--game-ink);
 }
 
 .game-tab-trigger[data-active] {

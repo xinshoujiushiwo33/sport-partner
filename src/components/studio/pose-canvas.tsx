@@ -1,8 +1,13 @@
 "use client"
 
-import { SKELETON_EDGES, type Landmark } from "@/lib/pose/types"
+import type { Landmark } from "@/lib/pose/types"
 import type { GhostPose } from "@/lib/squat/ghost"
 import type { CueTone } from "@/lib/squat/analyze"
+import {
+  drawBuddyCharacter,
+  jointsFromGhost,
+  jointsFromLandmarks,
+} from "./buddy-draw"
 
 type PoseCanvasProps = {
   video: HTMLVideoElement | null
@@ -11,13 +16,6 @@ type PoseCanvasProps = {
   mirror: boolean
   tone: CueTone
   demo: boolean
-}
-
-function toneColor(tone: CueTone): string {
-  if (tone === "error") return "#ff4d4d"
-  if (tone === "warning") return "#ffe14a"
-  if (tone === "good") return "#3dff8a"
-  return "#3ec6ff"
 }
 
 function drawCourt(ctx: CanvasRenderingContext2D, width: number, height: number) {
@@ -47,48 +45,6 @@ function drawCourt(ctx: CanvasRenderingContext2D, width: number, height: number)
   ctx.restore()
 }
 
-function strokeLimb(
-  ctx: CanvasRenderingContext2D,
-  x1: number,
-  y1: number,
-  x2: number,
-  y2: number,
-  color: string,
-  width: number,
-) {
-  ctx.lineCap = "round"
-  ctx.lineJoin = "round"
-  ctx.strokeStyle = "#071428"
-  ctx.lineWidth = width + 5
-  ctx.beginPath()
-  ctx.moveTo(x1, y1)
-  ctx.lineTo(x2, y2)
-  ctx.stroke()
-  ctx.strokeStyle = color
-  ctx.lineWidth = width
-  ctx.beginPath()
-  ctx.moveTo(x1, y1)
-  ctx.lineTo(x2, y2)
-  ctx.stroke()
-}
-
-function fillJoint(
-  ctx: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  radius: number,
-  color: string,
-) {
-  ctx.beginPath()
-  ctx.arc(x, y, radius + 2.4, 0, Math.PI * 2)
-  ctx.fillStyle = "#071428"
-  ctx.fill()
-  ctx.beginPath()
-  ctx.arc(x, y, radius, 0, Math.PI * 2)
-  ctx.fillStyle = color
-  ctx.fill()
-}
-
 export function drawPoseScene(
   canvas: HTMLCanvasElement,
   props: PoseCanvasProps,
@@ -98,7 +54,8 @@ export function drawPoseScene(
   const { width, height } = canvas
   ctx.clearRect(0, 0, width, height)
 
-  if (props.video && props.video.readyState >= 2) {
+  const liveCamera = Boolean(props.video && props.video.readyState >= 2)
+  if (liveCamera && props.video) {
     ctx.save()
     if (props.mirror) {
       ctx.translate(width, 0)
@@ -114,35 +71,18 @@ export function drawPoseScene(
   const mapY = (y: number) => y * height
 
   if (props.ghost) {
-    ctx.save()
-    ctx.setLineDash([10, 7])
-    for (const [from, to] of SKELETON_EDGES) {
-      const a = props.ghost.joints[from]
-      const b = props.ghost.joints[to]
-      if (!a || !b) continue
-      strokeLimb(ctx, mapX(a.x), mapY(a.y), mapX(b.x), mapY(b.y), "#3ec6ff", 4)
-    }
-    ctx.setLineDash([])
-    for (const joint of Object.values(props.ghost.joints)) {
-      if (!joint) continue
-      fillJoint(ctx, mapX(joint.x), mapY(joint.y), 5, "#8adcff")
-    }
-    ctx.restore()
+    drawBuddyCharacter(ctx, jointsFromGhost(props.ghost, mapX, mapY), {
+      variant: "ghost",
+      tone: "info",
+      opacity: liveCamera ? 0.78 : 0.95,
+    })
   }
 
   if (props.landmarks) {
-    const color = toneColor(props.tone)
-    ctx.save()
-    for (const [from, to] of SKELETON_EDGES) {
-      const a = props.landmarks[from]
-      const b = props.landmarks[to]
-      if (!a || !b || a.visibility < 0.35 || b.visibility < 0.35) continue
-      strokeLimb(ctx, mapX(a.x), mapY(a.y), mapX(b.x), mapY(b.y), color, 4.5)
-    }
-    for (const landmark of props.landmarks) {
-      if (landmark.visibility < 0.35) continue
-      fillJoint(ctx, mapX(landmark.x), mapY(landmark.y), 5, color)
-    }
-    ctx.restore()
+    drawBuddyCharacter(ctx, jointsFromLandmarks(props.landmarks, mapX, mapY), {
+      variant: "live",
+      tone: props.tone,
+      opacity: liveCamera ? 0.82 : 1,
+    })
   }
 }

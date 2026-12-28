@@ -51,6 +51,7 @@ import {
   readVoicePreference,
   writeVoicePreference,
 } from "@/lib/voice/coach-voice"
+import { BuddyMascot } from "./buddy-mascot"
 import { drawPoseScene } from "./pose-canvas"
 
 type SessionMode = "idle" | "camera" | "demo"
@@ -537,12 +538,10 @@ export function SquatStudio() {
       <header className="shrink-0 px-4 pt-3 sm:px-6">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
           <div className="flex items-center gap-3">
-            <span className="game-badge game-badge-orange size-11 min-w-11 text-lg font-black">
-              搭
-            </span>
+            <BuddyMascot className="size-14 shrink-0" />
             <div>
               <h1 className="game-title text-2xl leading-none sm:text-3xl">健身搭子</h1>
-              <p className="mt-1 text-xs font-medium text-[#b7d4f5]">本地动作纠正，画面不会上传</p>
+              <p className="mt-1 text-xs font-medium text-[#b7d4f5]">橙豆陪你练，画面不会上传</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
@@ -583,7 +582,7 @@ export function SquatStudio() {
                 if (value === "squat" || value === "overhead-press") setExercise(value)
               }}
             >
-              <TabsList className="game-tab-list h-11 p-1">
+              <TabsList className="game-tab-list h-12 p-1">
                 <TabsTrigger value="squat" className="game-tab-trigger px-4">
                   深蹲
                 </TabsTrigger>
@@ -598,7 +597,7 @@ export function SquatStudio() {
                 if (value === "front" || value === "side") setView(value)
               }}
             >
-              <TabsList className="game-tab-list h-11 p-1">
+              <TabsList className="game-tab-list h-12 p-1">
                 <TabsTrigger value="front" className="game-tab-trigger px-4">
                   正面
                 </TabsTrigger>
@@ -613,35 +612,32 @@ export function SquatStudio() {
 
         <div className="grid flex-1 gap-3 lg:min-h-0 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.78fr)]">
           <section className="flex min-h-[340px] flex-col gap-2 lg:min-h-0">
-            <div className="game-stage relative min-h-[340px] flex-1 overflow-hidden rounded-[22px] lg:min-h-0">
+            <div className="game-stage relative flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-[22px] lg:min-h-0">
+              <div className="relative min-h-[280px] flex-1">
               <video ref={videoRef} className="hidden" playsInline muted />
               <canvas ref={canvasRef} className="h-full w-full" />
               <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 sm:p-4">
-                <span className="game-chip rounded-full px-3 py-1 text-xs font-bold tracking-wide">
+                <span className="game-chip px-3 py-1 text-xs font-bold tracking-wide">
                   {mode === "idle" ? "准备开始" : phaseLabel}
                 </span>
                 <div className="flex flex-col items-end gap-2">
-                  <span className="game-chip rounded-full px-3 py-1 text-xs font-bold">
+                  <span className="game-chip px-3 py-1 text-xs font-bold">
                     {mode === "demo" ? "演示" : mode === "camera" ? "实时" : "未开始"}
                   </span>
                   {mode !== "idle" ? (
-                    <span className="game-chip rounded-full px-3 py-1 text-xs font-medium text-[#d7ecff]">
+                    <span className="game-chip px-3 py-1 text-xs font-medium text-[#d7ecff]">
                       {QUALITY_LABEL[trackingQuality]}
                     </span>
                   ) : null}
                 </div>
               </div>
-              {mode !== "idle" ? (
-                <div
-                  className={`absolute inset-x-3 bottom-3 text-sm sm:inset-x-4 sm:bottom-4 sm:text-base ${cueClass(frame.cue.tone)}`}
-                >
-                  <span className="game-cue-tag">{cueHitLabel(frame.cue.tone)}</span>
-                  <span className="font-bold leading-6">{frame.cue.text}</span>
-                </div>
-              ) : null}
               {mode === "idle" ? (
-                <div className="absolute inset-0 flex items-end bg-gradient-to-t from-[#071428] via-[#071428]/50 to-transparent p-5 sm:items-center sm:justify-center sm:bg-[#071428]/35 sm:p-8">
-                  <div className="game-panel w-full max-w-md rounded-[22px] p-5 sm:p-6">
+                <div className="absolute inset-0 flex items-end bg-gradient-to-t from-[#071428] via-[#071428]/50 to-transparent p-4 sm:items-center sm:justify-center sm:bg-[#071428]/35 sm:p-8">
+                  <div className="game-panel max-h-full w-full max-w-md overflow-y-auto rounded-[18px] p-4 sm:p-6">
+                    <div className="mb-3 flex items-center gap-3">
+                      <BuddyMascot className="size-14 shrink-0 sm:size-16" />
+                      <p className="text-sm font-black leading-5 text-[#ffe14a]">橙豆已经上场，今天练什么？</p>
+                    </div>
                     <p className="text-xs font-black tracking-[0.18em] text-[#ffe14a]">今天练什么</p>
                     <h2 className="game-title mt-2 text-3xl">
                       {exercise === "overhead-press" ? "肩上推举" : "深蹲"}
@@ -656,7 +652,7 @@ export function SquatStudio() {
                         ? "先把双手举到肩前完成标定。"
                         : "先站直两秒完成标定。"}
                     </p>
-                    <div className="mt-5 flex flex-wrap gap-2">
+                    <div className="mt-4 flex flex-wrap gap-2">
                       <Button
                         size="lg"
                         onClick={() => void startCamera(facingMode)}
@@ -675,6 +671,16 @@ export function SquatStudio() {
                       </Button>
                     </div>
                   </div>
+                </div>
+              ) : null}
+              </div>
+              {mode !== "idle" ? (
+                <div
+                  className={`mx-3 mb-3 text-sm sm:mx-4 sm:text-base ${cueClass(frame.cue.tone)}`}
+                >
+                  <BuddyMascot className="size-10 shrink-0" />
+                  <span className="game-cue-tag">{cueHitLabel(frame.cue.tone)}</span>
+                  <span className="font-bold leading-6">{frame.cue.text}</span>
                 </div>
               ) : null}
             </div>
@@ -818,7 +824,7 @@ export function SquatStudio() {
                 </div>
               </div>
               {combo >= 2 ? (
-                <p className="mt-3 inline-flex rounded-full border-[3px] border-[#071428] bg-[#ffe14a] px-3 py-1 text-xs font-black tracking-wide text-[#1a1208] shadow-[0_3px_0_#071428]">
+                <p className="mt-3 inline-flex rounded-md border-[4px] border-[#071428] bg-[#ffe14a] px-3 py-1 text-xs font-black tracking-wide text-[#1a1208] shadow-[0_4px_0_#071428]">
                   COMBO x{combo}
                 </p>
               ) : null}
@@ -852,7 +858,7 @@ export function SquatStudio() {
             <section className="game-panel rounded-[22px] p-4">
               <div className="mb-2 flex items-center justify-between">
                 <h2 className="game-title text-lg">动作检查</h2>
-                <span className="text-xs font-bold text-[#8adcff]">蓝色虚线是标准对照</span>
+                <span className="text-xs font-bold text-[#8adcff]">蓝色虚影是标准对照</span>
               </div>
               {frame.checks.length === 0 ? (
                 <p className="text-sm leading-6 text-[#d7ecff]">
