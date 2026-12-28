@@ -1,6 +1,6 @@
 "use client"
 
-import type { Landmark } from "@/lib/pose/types"
+import { SKELETON_EDGES, type Landmark } from "@/lib/pose/types"
 import type { GhostPose } from "@/lib/squat/ghost"
 import type { CueTone } from "@/lib/squat/analyze"
 import {
@@ -18,6 +18,13 @@ type PoseCanvasProps = {
   tone: CueTone
   demo: boolean
   gender: BuddyGender
+}
+
+function toneColor(tone: CueTone): string {
+  if (tone === "error") return "#ff7a7a"
+  if (tone === "warning") return "#ffe14a"
+  if (tone === "good") return "#3dff8a"
+  return "#8adcff"
 }
 
 function drawCourt(ctx: CanvasRenderingContext2D, width: number, height: number) {
@@ -47,6 +54,62 @@ function drawCourt(ctx: CanvasRenderingContext2D, width: number, height: number)
   ctx.restore()
 }
 
+function drawSkeleton(
+  ctx: CanvasRenderingContext2D,
+  props: PoseCanvasProps,
+  mapX: (x: number) => number,
+  mapY: (y: number) => number,
+) {
+  if (props.ghost) {
+    ctx.save()
+    ctx.strokeStyle = "rgba(138, 220, 255, 0.92)"
+    ctx.fillStyle = "rgba(138, 220, 255, 0.92)"
+    ctx.lineWidth = 4
+    ctx.setLineDash([8, 6])
+    for (const [from, to] of SKELETON_EDGES) {
+      const a = props.ghost.joints[from]
+      const b = props.ghost.joints[to]
+      if (!a || !b) continue
+      ctx.beginPath()
+      ctx.moveTo(mapX(a.x), mapY(a.y))
+      ctx.lineTo(mapX(b.x), mapY(b.y))
+      ctx.stroke()
+    }
+    ctx.setLineDash([])
+    for (const joint of Object.values(props.ghost.joints)) {
+      if (!joint) continue
+      ctx.beginPath()
+      ctx.arc(mapX(joint.x), mapY(joint.y), 4.5, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+
+  if (props.landmarks) {
+    const color = toneColor(props.tone)
+    ctx.save()
+    ctx.strokeStyle = color
+    ctx.fillStyle = color
+    ctx.lineWidth = 3
+    for (const [from, to] of SKELETON_EDGES) {
+      const a = props.landmarks[from]
+      const b = props.landmarks[to]
+      if (!a || !b || a.visibility < 0.35 || b.visibility < 0.35) continue
+      ctx.beginPath()
+      ctx.moveTo(mapX(a.x), mapY(a.y))
+      ctx.lineTo(mapX(b.x), mapY(b.y))
+      ctx.stroke()
+    }
+    for (const landmark of props.landmarks) {
+      if (landmark.visibility < 0.35) continue
+      ctx.beginPath()
+      ctx.arc(mapX(landmark.x), mapY(landmark.y), 4, 0, Math.PI * 2)
+      ctx.fill()
+    }
+    ctx.restore()
+  }
+}
+
 export function drawPoseScene(
   canvas: HTMLCanvasElement,
   props: PoseCanvasProps,
@@ -71,6 +134,11 @@ export function drawPoseScene(
 
   const mapX = (x: number) => (props.mirror ? (1 - x) * width : x * width)
   const mapY = (y: number) => y * height
+
+  if (!props.demo) {
+    drawSkeleton(ctx, props, mapX, mapY)
+    return
+  }
 
   if (props.ghost) {
     drawBuddyCharacter(ctx, jointsFromGhost(props.ghost, mapX, mapY), {

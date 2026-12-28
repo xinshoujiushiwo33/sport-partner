@@ -52,7 +52,6 @@ import {
   writeVoicePreference,
 } from "@/lib/voice/coach-voice"
 import { BUDDY_NAMES, type BuddyGender } from "./buddy-draw"
-import { BuddyMascot } from "./buddy-mascot"
 import { drawPoseScene } from "./pose-canvas"
 
 type SessionMode = "idle" | "camera" | "demo"
@@ -554,14 +553,9 @@ export function SquatStudio() {
     <div className="studio-shell flex min-h-full flex-1 flex-col text-[#f4fbff] lg:h-dvh lg:overflow-hidden">
       <header className="shrink-0 px-4 pt-3 sm:px-6">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <BuddyMascot className="size-14 shrink-0" gender={gender} />
-            <div>
-              <h1 className="game-title text-2xl leading-none sm:text-3xl">健身搭子</h1>
-              <p className="mt-1 text-xs font-medium text-[#b7d4f5]">
-                {BUDDY_NAMES[gender]}陪你练
-              </p>
-            </div>
+          <div>
+            <h1 className="game-title text-2xl leading-none sm:text-3xl">健身搭子</h1>
+            <p className="mt-1 text-xs font-medium text-[#b7d4f5]">实时动作纠正</p>
           </div>
           <div className="flex items-center gap-2">
             <Toggle
@@ -633,10 +627,10 @@ export function SquatStudio() {
             >
               <TabsList className="game-tab-list h-12 p-1">
                 <TabsTrigger value="male" className="game-tab-trigger px-4">
-                  阿冲
+                  男
                 </TabsTrigger>
                 <TabsTrigger value="female" className="game-tab-trigger px-4">
-                  小桃
+                  女
                 </TabsTrigger>
               </TabsList>
             </Tabs>
@@ -668,12 +662,9 @@ export function SquatStudio() {
               {mode === "idle" ? (
                 <div className="absolute inset-0 flex items-end bg-gradient-to-t from-[#071428] via-[#071428]/50 to-transparent p-4 sm:items-center sm:justify-center sm:bg-[#071428]/35 sm:p-8">
                   <div className="game-panel max-h-full w-full max-w-md overflow-y-auto rounded-[18px] p-3 sm:p-6">
-                    <div className="mb-2 flex items-center gap-3 sm:mb-3">
-                      <BuddyMascot className="size-12 shrink-0 sm:size-16" gender={gender} />
-                      <p className="text-sm font-black leading-5 text-[#ffe14a]">
-                        {BUDDY_NAMES[gender]}已经上场，今天练什么？
-                      </p>
-                    </div>
+                    <p className="mb-2 text-sm font-black leading-5 text-[#ffe14a] sm:mb-3">
+                      今天练什么？
+                    </p>
                     <div className="mb-2 grid grid-cols-2 gap-2 sm:mb-3">
                       {(["male", "female"] as const).map((option) => (
                         <button
@@ -681,14 +672,13 @@ export function SquatStudio() {
                           type="button"
                           onClick={() => setGender(option)}
                           aria-pressed={gender === option}
-                          className={`flex items-center gap-2 rounded-xl border-[3px] px-2 py-1.5 text-left sm:py-2 ${
+                          className={`rounded-xl border-[3px] px-3 py-2 text-center text-sm font-black ${
                             gender === option
                               ? "border-[#071428] bg-[#ff7a1a] text-[#1a1208]"
                               : "border-[#071428] bg-[#0d274d] text-[#d7ecff]"
                           }`}
                         >
-                          <BuddyMascot className="size-8 shrink-0 sm:size-10" gender={option} />
-                          <span className="text-sm font-black">{BUDDY_NAMES[option]}</span>
+                          {BUDDY_NAMES[option]}
                         </button>
                       ))}
                     </div>
@@ -732,7 +722,6 @@ export function SquatStudio() {
                 <div
                   className={`mx-3 mb-3 text-sm sm:mx-4 sm:text-base ${cueClass(frame.cue.tone)}`}
                 >
-                  <BuddyMascot className="size-10 shrink-0" gender={gender} />
                   <span className="game-cue-tag">{cueHitLabel(frame.cue.tone)}</span>
                   <span className="font-bold leading-6">{frame.cue.text}</span>
                 </div>
