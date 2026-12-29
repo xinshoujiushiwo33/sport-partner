@@ -36,7 +36,17 @@ type BuddyStyle = {
   gender?: BuddyGender
 }
 
-type PoseName = "stand" | "squat" | "rack" | "press"
+type PoseName =
+  | "stand"
+  | "squat25"
+  | "squat50"
+  | "squat75"
+  | "squat"
+  | "rack"
+  | "press25"
+  | "press50"
+  | "press75"
+  | "press"
 type ViewName = "front" | "side"
 
 type SpriteMetrics = {
@@ -52,7 +62,20 @@ type LoadedSprite = {
   ghost: HTMLCanvasElement | null
 }
 
-const POSE_NAMES: PoseName[] = ["stand", "squat", "rack", "press"]
+const POSE_NAMES: PoseName[] = [
+  "stand",
+  "squat25",
+  "squat50",
+  "squat75",
+  "squat",
+  "rack",
+  "press25",
+  "press50",
+  "press75",
+  "press",
+]
+const SQUAT_STAGES: PoseName[] = ["stand", "squat25", "squat50", "squat75", "squat"]
+const PRESS_STAGES: PoseName[] = ["rack", "press25", "press50", "press75", "press"]
 const sprites = new Map<string, LoadedSprite>()
 
 function visiblePoint(
@@ -282,6 +305,33 @@ function readySprite(gender: BuddyGender, view: ViewName, pose: PoseName) {
   return sprite
 }
 
+function stagePose(stages: PoseName[], amount: number): PoseName {
+  const index = clamp(Math.floor(amount * (stages.length - 0.001)), 0, stages.length - 1)
+  return stages[index]
+}
+
+function readyStageSprite(
+  gender: BuddyGender,
+  view: ViewName,
+  stages: PoseName[],
+  amount: number,
+) {
+  const preferred = stages.indexOf(stagePose(stages, amount))
+  for (let offset = 0; offset < stages.length; offset += 1) {
+    const lower = preferred - offset
+    const upper = preferred + offset
+    if (lower >= 0) {
+      const sprite = readySprite(gender, view, stages[lower])
+      if (sprite) return sprite
+    }
+    if (offset > 0 && upper < stages.length) {
+      const sprite = readySprite(gender, view, stages[upper])
+      if (sprite) return sprite
+    }
+  }
+  return null
+}
+
 function isPressPose(joints: BuddyJoints) {
   const shoulder = midpoint(joints.leftShoulder, joints.rightShoulder)
   const wrist = midpoint(joints.leftWrist, joints.rightWrist)
@@ -405,11 +455,9 @@ export function drawBuddyCharacter(
   if (press && amount > 0.35) frame.bodyHeight *= 0.84
   const facing = picked.view === "side" ? facingFromJoints(joints, picked.side) : 1
   const ghost = style.variant === "ghost"
-  const fromPose: PoseName = press ? "rack" : "stand"
-  const toPose: PoseName = press ? "press" : "squat"
-  const from = readySprite(gender, picked.view, fromPose)
-  const to = readySprite(gender, picked.view, toPose)
-  if (!from && !to) return
+  const stages = press ? PRESS_STAGES : SQUAT_STAGES
+  const sprite = readyStageSprite(gender, picked.view, stages, amount)
+  if (!sprite) return
 
   ctx.save()
   ctx.globalAlpha = style.opacity
@@ -417,13 +465,8 @@ export function drawBuddyCharacter(
   const drawFrame = ghost
     ? { ...frame, bodyHeight: frame.bodyHeight * 1.06, footY: frame.footY + 3 }
     : frame
-  if (from && to && amount > 0.02 && amount < 0.98) {
-    drawSprite(ctx, from, drawFrame, facing, ghost, 1 - amount)
-    drawSprite(ctx, to, drawFrame, facing, ghost, amount)
-  } else {
-    const sprite = amount >= 0.5 ? to ?? from : from ?? to
-    if (sprite) drawSprite(ctx, sprite, drawFrame, facing, ghost, 1)
-  }
+  // One opaque keyframe per stage. Crossfading two poses left a double-exposure ghost.
+  drawSprite(ctx, sprite, drawFrame, facing, ghost, 1)
   if (!ghost) drawToneRing(ctx, frame, style.tone)
   ctx.restore()
 }
