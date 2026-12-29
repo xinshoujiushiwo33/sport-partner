@@ -45,12 +45,13 @@ import {
   type SquatFrameResult,
 } from "@/lib/squat/analyze"
 import { demoSquatLandmarks } from "@/lib/squat/demo"
-import { buildStandardGhost } from "@/lib/squat/ghost"
+import { buildStandardGhost, type GhostPose } from "@/lib/squat/ghost"
 import {
   CoachVoice,
   readVoicePreference,
   writeVoicePreference,
 } from "@/lib/voice/coach-voice"
+import { BUDDY_NAMES, type BuddyGender } from "./buddy-draw"
 import { drawPoseScene } from "./pose-canvas"
 
 type SessionMode = "idle" | "camera" | "demo"
@@ -82,17 +83,24 @@ const QUALITY_LABEL: Record<TrackingQuality, string> = {
 }
 
 function cueClass(tone: CueTone): string {
-  if (tone === "error") return "border-rose-300/30 bg-rose-500/20 text-rose-50"
-  if (tone === "warning") return "border-amber-300/30 bg-amber-400/20 text-amber-50"
-  if (tone === "good") return "border-lime-300/30 bg-lime-400/15 text-lime-50"
-  return "border-white/15 bg-black/45 text-[#f6f1e8]"
+  if (tone === "error") return "game-cue game-cue-error"
+  if (tone === "warning") return "game-cue game-cue-warning"
+  if (tone === "good") return "game-cue game-cue-good"
+  return "game-cue game-cue-info"
+}
+
+function cueHitLabel(tone: CueTone): string {
+  if (tone === "error") return "MISS"
+  if (tone === "warning") return "HOLD"
+  if (tone === "good") return "HIT"
+  return "READY"
 }
 
 function checkToneClass(tone: CueTone): string {
-  if (tone === "error") return "bg-rose-400"
-  if (tone === "warning") return "bg-amber-300"
-  if (tone === "good") return "bg-lime-300"
-  return "bg-white/35"
+  if (tone === "error") return "bg-[#ff4d4d]"
+  if (tone === "warning") return "bg-[#ffe14a]"
+  if (tone === "good") return "bg-[#3dff8a]"
+  return "bg-[#3ec6ff]"
 }
 
 function formatSessionTime(iso: string): string {
@@ -121,11 +129,15 @@ export function SquatStudio() {
   const mirrorRef = useRef(true)
   const pausedRef = useRef(false)
   const demoFaultRef = useRef(false)
+  const genderRef = useRef<BuddyGender>("male")
+  const characterReadyRef = useRef(false)
   const demoStartedAtRef = useRef(0)
   const sessionStartedAtRef = useRef<string | null>(null)
   const lastSpokenCueRef = useRef("")
   const lastSpokenRepRef = useRef(0)
   const lastCalibratedRef = useRef(false)
+  const lastGhostRef = useRef<GhostPose | null>(null)
+  const lastToneRef = useRef<CueTone>("info")
 
   const [mode, setMode] = useState<SessionMode>("idle")
   const [exercise, setExercise] = useState<ExerciseId>("squat")
@@ -133,6 +145,7 @@ export function SquatStudio() {
   const [mirror, setMirror] = useState(true)
   const [paused, setPaused] = useState(false)
   const [demoFault, setDemoFault] = useState(false)
+  const [gender, setGender] = useState<BuddyGender>("male")
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [facingMode, setFacingMode] = useState<"user" | "environment">("user")
   const [modelState, setModelState] = useState<"idle" | "loading" | "ready" | "error">(
@@ -214,6 +227,11 @@ export function SquatStudio() {
     demoFaultRef.current = demoFault
   }, [demoFault])
   useEffect(() => {
+    genderRef.current = gender
+    if (!characterReadyRef.current) return
+    window.localStorage.setItem("squat-cue.character", gender)
+  }, [gender])
+  useEffect(() => {
     const frameId = window.requestAnimationFrame(() => {
       const enabled = readVoicePreference()
       setVoiceEnabled(enabled)
@@ -223,6 +241,11 @@ export function SquatStudio() {
       if (storedExercise === "squat" || storedExercise === "overhead-press") {
         setExercise(storedExercise)
       }
+      const storedCharacter = window.localStorage.getItem("squat-cue.character")
+      if (storedCharacter === "male" || storedCharacter === "female") {
+        setGender(storedCharacter)
+      }
+      characterReadyRef.current = true
     })
     return () => window.cancelAnimationFrame(frameId)
   }, [])
@@ -349,10 +372,11 @@ export function SquatStudio() {
             drawPoseScene(canvas, {
               video: modeRef.current === "camera" ? videoRef.current : null,
               landmarks: landmarksRef.current,
-              ghost: null,
+              ghost: modeRef.current === "demo" ? lastGhostRef.current : null,
               mirror: mirrorRef.current,
-              tone: "info",
+              tone: lastToneRef.current,
               demo: modeRef.current === "demo",
+              gender: genderRef.current,
             })
             return
           }
@@ -398,6 +422,7 @@ export function SquatStudio() {
               mirror: mirrorRef.current,
               tone: "info",
               demo: false,
+              gender: genderRef.current,
             })
             return
           }
@@ -425,6 +450,8 @@ export function SquatStudio() {
                     "kneeAngle" in analysis.metrics ? analysis.metrics.kneeAngle : 160,
                   )
               : null
+          lastGhostRef.current = ghost
+          lastToneRef.current = analysis.cue.tone
 
           drawPoseScene(canvas, {
             video: modeRef.current === "camera" ? videoRef.current : null,
@@ -433,6 +460,7 @@ export function SquatStudio() {
             mirror: modeRef.current === "camera" ? mirrorRef.current : false,
             tone: analysis.cue.tone,
             demo: modeRef.current === "demo",
+            gender: genderRef.current,
           })
           if (now - lastUiUpdate > 80) {
             lastUiUpdate = now
@@ -496,6 +524,15 @@ export function SquatStudio() {
         : null
   const lastRep = frame.reps.at(-1)
   const canControl = mode !== "idle"
+  const combo = useMemo(() => {
+    let streak = 0
+    for (let index = frame.reps.length - 1; index >= 0; index -= 1) {
+      const rep = frame.reps[index]
+      if (rep.score >= 80 && rep.issues.length === 0) streak += 1
+      else break
+    }
+    return streak
+  }, [frame.reps])
 
   const summaryIssues = useMemo(() => {
     const counts = new Map<string, number>()
@@ -517,17 +554,12 @@ export function SquatStudio() {
         : "侧面看下蹲深度和躯干前倾"
 
   return (
-    <div className="studio-shell flex min-h-full flex-1 flex-col text-[#f6f1e8] lg:h-dvh lg:overflow-hidden">
+    <div className="studio-shell flex min-h-full flex-1 flex-col text-[#f4fbff] lg:h-dvh lg:overflow-hidden">
       <header className="shrink-0 px-4 pt-3 sm:px-6">
         <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="grid size-9 place-items-center rounded-2xl bg-[#ff5a36] text-sm font-semibold text-[#1a0c08]">
-              搭
-            </span>
-            <div>
-              <h1 className="text-lg font-semibold tracking-tight sm:text-xl">健身搭子</h1>
-              <p className="text-xs text-[#b7aea3]">本地动作纠正，画面不会上传</p>
-            </div>
+          <div>
+            <h1 className="game-title text-2xl leading-none sm:text-3xl">健身搭子</h1>
+            <p className="mt-1 text-xs font-medium text-[#b7d4f5]">实时动作纠正</p>
           </div>
           <div className="flex items-center gap-2">
             <Toggle
@@ -540,20 +572,18 @@ export function SquatStudio() {
               }}
               variant="outline"
               aria-label="语音提示"
-              className="rounded-full border-white/10 bg-white/5"
             >
               {voiceEnabled ? <Volume2 /> : <VolumeX />}
               <span className="hidden sm:inline">语音</span>
             </Toggle>
             <Button
               variant="outline"
-              className="rounded-full border-white/10 bg-white/5"
               onClick={() => setHistoryOpen(true)}
             >
               <History data-icon="inline-start" />
               记录
               {history.length > 0 ? (
-                <span className="stat-num ml-0.5 text-[#ff5a36]">{history.length}</span>
+                <span className="stat-num ml-0.5 text-[#ffe14a]">{history.length}</span>
               ) : null}
             </Button>
           </div>
@@ -569,11 +599,11 @@ export function SquatStudio() {
                 if (value === "squat" || value === "overhead-press") setExercise(value)
               }}
             >
-              <TabsList className="h-10 rounded-full bg-white/6 p-1">
-                <TabsTrigger value="squat" className="rounded-full px-4">
+              <TabsList className="game-tab-list h-12 p-1">
+                <TabsTrigger value="squat" className="game-tab-trigger px-4">
                   深蹲
                 </TabsTrigger>
-                <TabsTrigger value="overhead-press" className="rounded-full px-4">
+                <TabsTrigger value="overhead-press" className="game-tab-trigger px-4">
                   肩上推举
                 </TabsTrigger>
               </TabsList>
@@ -584,67 +614,95 @@ export function SquatStudio() {
                 if (value === "front" || value === "side") setView(value)
               }}
             >
-              <TabsList className="h-10 rounded-full bg-white/6 p-1">
-                <TabsTrigger value="front" className="rounded-full px-4">
+              <TabsList className="game-tab-list h-12 p-1">
+                <TabsTrigger value="front" className="game-tab-trigger px-4">
                   正面
                 </TabsTrigger>
-                <TabsTrigger value="side" className="rounded-full px-4">
+                <TabsTrigger value="side" className="game-tab-trigger px-4">
                   侧面
                 </TabsTrigger>
               </TabsList>
             </Tabs>
+            <Tabs
+              value={gender}
+              onValueChange={(value) => {
+                if (value === "male" || value === "female") setGender(value)
+              }}
+            >
+              <TabsList className="game-tab-list h-12 p-1">
+                <TabsTrigger value="male" className="game-tab-trigger px-4">
+                  男
+                </TabsTrigger>
+                <TabsTrigger value="female" className="game-tab-trigger px-4">
+                  女
+                </TabsTrigger>
+              </TabsList>
+            </Tabs>
           </div>
-          <p className="text-sm text-[#b7aea3]">{viewHint}</p>
+          <p className="text-sm font-medium text-[#b7d4f5]">{viewHint}</p>
         </div>
 
         <div className="grid flex-1 gap-3 lg:min-h-0 lg:grid-cols-[minmax(0,1.55fr)_minmax(280px,0.78fr)]">
           <section className="flex min-h-[340px] flex-col gap-2 lg:min-h-0">
-            <div className="relative min-h-[340px] flex-1 overflow-hidden rounded-[28px] border border-white/10 bg-[#100e0c] shadow-[0_24px_80px_rgba(0,0,0,0.35)] lg:min-h-0">
+            <div className="game-stage relative flex min-h-[420px] flex-1 flex-col overflow-hidden rounded-[22px] lg:min-h-0">
+              <div className="relative min-h-[280px] flex-1">
               <video ref={videoRef} className="hidden" playsInline muted />
               <canvas ref={canvasRef} className="h-full w-full" />
-              <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-4">
-                <span className="rounded-full bg-black/50 px-3 py-1 text-xs tracking-wide text-[#f6f1e8] backdrop-blur-md">
+              <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between p-3 sm:p-4">
+                <span className="game-chip px-3 py-1 text-xs font-bold tracking-wide">
                   {mode === "idle" ? "准备开始" : phaseLabel}
                 </span>
                 <div className="flex flex-col items-end gap-2">
-                  <span className="rounded-full bg-black/50 px-3 py-1 text-xs text-[#f6f1e8] backdrop-blur-md">
+                  <span className="game-chip px-3 py-1 text-xs font-bold">
                     {mode === "demo" ? "演示" : mode === "camera" ? "实时" : "未开始"}
                   </span>
                   {mode !== "idle" ? (
-                    <span className="rounded-full bg-black/50 px-3 py-1 text-xs text-[#d8d0c6] backdrop-blur-md">
+                    <span className="game-chip px-3 py-1 text-xs font-medium text-[#d7ecff]">
                       {QUALITY_LABEL[trackingQuality]}
                     </span>
                   ) : null}
                 </div>
               </div>
-              {mode !== "idle" ? (
-                <div
-                  className={`absolute inset-x-4 bottom-4 rounded-2xl border px-4 py-3 text-sm backdrop-blur-md sm:text-base ${cueClass(frame.cue.tone)}`}
-                >
-                  {frame.cue.text}
-                </div>
-              ) : null}
               {mode === "idle" ? (
-                <div className="absolute inset-0 flex items-end bg-gradient-to-t from-[#12100e] via-[#12100e]/55 to-transparent p-5 sm:items-center sm:justify-center sm:bg-[#12100e]/45 sm:p-8">
-                  <div className="w-full max-w-md rounded-[24px] border border-white/10 bg-[#1c1916]/88 p-5 shadow-2xl backdrop-blur-md sm:p-6">
-                    <p className="text-xs tracking-[0.18em] text-[#ff8a6d]">今天练什么</p>
-                    <h2 className="mt-2 text-2xl font-semibold tracking-tight">
+                <div className="absolute inset-0 flex items-end bg-gradient-to-t from-[#071428] via-[#071428]/50 to-transparent p-4 sm:items-center sm:justify-center sm:bg-[#071428]/35 sm:p-8">
+                  <div className="game-panel max-h-full w-full max-w-md overflow-y-auto rounded-[18px] p-3 sm:p-6">
+                    <p className="mb-2 text-sm font-black leading-5 text-[#ffe14a] sm:mb-3">
+                      今天练什么？
+                    </p>
+                    <div className="mb-2 grid grid-cols-2 gap-2 sm:mb-3">
+                      {(["male", "female"] as const).map((option) => (
+                        <button
+                          key={option}
+                          type="button"
+                          onClick={() => setGender(option)}
+                          aria-pressed={gender === option}
+                          className={`rounded-xl border-[3px] px-3 py-2 text-center text-sm font-black ${
+                            gender === option
+                              ? "border-[#071428] bg-[#ff7a1a] text-[#1a1208]"
+                              : "border-[#071428] bg-[#0d274d] text-[#d7ecff]"
+                          }`}
+                        >
+                          {BUDDY_NAMES[option]}
+                        </button>
+                      ))}
+                    </div>
+                    <p className="text-xs font-black tracking-[0.18em] text-[#ffe14a]">今天练什么</p>
+                    <h2 className="game-title mt-1 text-3xl sm:mt-2">
                       {exercise === "overhead-press" ? "肩上推举" : "深蹲"}
-                      <span className="ml-2 text-base font-normal text-[#b7aea3]">
+                      <span className="ml-2 text-lg text-[#b7d4f5]">
                         {view === "front" ? "正面" : "侧面"}
                       </span>
                     </h2>
-                    <p className="mt-2 text-sm leading-6 text-[#cfc6bb]">
+                    <p className="mt-2 text-sm leading-6 text-[#d7ecff]">
                       站到能拍到全身的位置。
                       <br className="sm:hidden" />
                       {exercise === "overhead-press"
                         ? "先把双手举到肩前完成标定。"
                         : "先站直两秒完成标定。"}
                     </p>
-                    <div className="mt-5 flex flex-wrap gap-2">
+                    <div className="mt-3 flex flex-wrap gap-2 sm:mt-4">
                       <Button
                         size="lg"
-                        className="h-11 rounded-full px-5"
                         onClick={() => void startCamera(facingMode)}
                         disabled={modelState === "loading"}
                       >
@@ -654,7 +712,6 @@ export function SquatStudio() {
                       <Button
                         size="lg"
                         variant="secondary"
-                        className="h-11 rounded-full px-5"
                         onClick={() => void startDemo()}
                       >
                         <Play data-icon="inline-start" />
@@ -664,6 +721,15 @@ export function SquatStudio() {
                   </div>
                 </div>
               ) : null}
+              </div>
+              {mode !== "idle" ? (
+                <div
+                  className={`mx-3 mb-3 text-sm sm:mx-4 sm:text-base ${cueClass(frame.cue.tone)}`}
+                >
+                  <span className="game-cue-tag">{cueHitLabel(frame.cue.tone)}</span>
+                  <span className="font-bold leading-6">{frame.cue.text}</span>
+                </div>
+              ) : null}
             </div>
 
             <div className="flex shrink-0 flex-wrap items-center gap-1.5">
@@ -671,21 +737,19 @@ export function SquatStudio() {
                 <>
                   <Button
                     size="sm"
-                    className="rounded-full"
                     onClick={() => void startCamera(facingMode)}
                     disabled={modelState === "loading"}
                   >
                     <Camera data-icon="inline-start" />
                     {mode === "camera" ? "重开摄像头" : "打开摄像头"}
                   </Button>
-                  <Button size="sm" variant="secondary" className="rounded-full" onClick={() => void startDemo()}>
+                  <Button size="sm" variant="secondary" onClick={() => void startDemo()}>
                     <Play data-icon="inline-start" />
                     演示
                   </Button>
                   <Button
                     size="sm"
                     variant="outline"
-                    className="rounded-full border-white/10"
                     disabled={!canControl}
                     onClick={() => setPaused((value) => !value)}
                   >
@@ -695,7 +759,6 @@ export function SquatStudio() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="rounded-full border-white/10"
                     disabled={!canControl || frame.reps.length === 0}
                     onClick={() => {
                       if (!persistCurrentSet()) return
@@ -713,7 +776,6 @@ export function SquatStudio() {
                   <Button
                     size="sm"
                     variant="outline"
-                    className="rounded-full border-white/10"
                     disabled={!canControl}
                     onClick={() => {
                       squatCoachRef.current.reset()
@@ -732,7 +794,6 @@ export function SquatStudio() {
                   <Button
                     size="sm"
                     variant="ghost"
-                    className="rounded-full"
                     disabled={mode !== "camera"}
                     onClick={() =>
                       void startCamera(facingMode === "user" ? "environment" : "user")
@@ -747,7 +808,6 @@ export function SquatStudio() {
                     disabled={mode !== "camera"}
                     variant="outline"
                     size="sm"
-                    className="rounded-full border-white/10"
                   >
                     镜像
                   </Toggle>
@@ -757,13 +817,12 @@ export function SquatStudio() {
                     disabled={mode !== "demo"}
                     variant="outline"
                     size="sm"
-                    className="rounded-full border-white/10"
                   >
                     错误示范
                   </Toggle>
                 </>
               ) : (
-                <p className="text-xs text-[#8f867c]">
+                <p className="text-xs font-medium text-[#b7d4f5]">
                   {detectorStatus
                     ? `本地识别已就绪 · ${detectorStatus.modelVariant === "full" ? "高精度模型" : "轻量模型"}`
                     : "训练画面只在这台设备上处理"}
@@ -772,20 +831,20 @@ export function SquatStudio() {
             </div>
 
             {saveNotice ? (
-              <Alert className="rounded-2xl border-white/10 bg-[#1c1916]">
+              <Alert>
                 <AlertTitle>训练记录已保存</AlertTitle>
                 <AlertDescription>{saveNotice}</AlertDescription>
               </Alert>
             ) : null}
             {cameraError ? (
-              <Alert variant="destructive" className="rounded-2xl border-white/10 bg-[#1c1916]">
+              <Alert variant="destructive">
                 <CameraOff />
                 <AlertTitle>摄像头不可用</AlertTitle>
                 <AlertDescription>{cameraError}</AlertDescription>
               </Alert>
             ) : null}
             {modelState === "loading" ? (
-              <Alert className="rounded-2xl border-white/10 bg-[#1c1916]">
+              <Alert>
                 <AlertTitle>正在加载姿态模型</AlertTitle>
                 <AlertDescription>首次打开会优先加载高精度模型，完成后即可开始纠正。</AlertDescription>
               </Alert>
@@ -793,32 +852,39 @@ export function SquatStudio() {
           </section>
 
           <aside className="flex flex-col gap-2 lg:min-h-0 lg:overflow-y-auto">
-            <section className="rounded-[24px] border border-white/10 bg-[#1c1916] p-4">
+            <section className="game-panel rounded-[22px] p-4">
               <div className="flex items-end justify-between gap-3">
                 <div>
-                  <p className="text-xs tracking-[0.16em] text-[#b7aea3]">本组</p>
-                  <div className="mt-1 flex items-end gap-2">
-                    <span className="stat-num text-5xl leading-none text-[#f6f1e8]">
-                      {frame.reps.length}
+                  <p className="text-xs font-black tracking-[0.16em] text-[#ffe14a]">本组</p>
+                  <div className="mt-2 flex items-end gap-2">
+                    <span className={`game-badge game-badge-orange game-badge-live px-3 py-2`}>
+                      <span className="stat-num text-4xl leading-none">{frame.reps.length}</span>
                     </span>
-                    <span className="mb-1 text-sm text-[#b7aea3]">次</span>
+                    <span className="mb-1 text-sm font-bold text-[#d7ecff]">次</span>
                   </div>
                 </div>
                 <div className="text-right">
-                  <p className="text-xs text-[#b7aea3]">均分</p>
-                  <p className="stat-num text-3xl text-[#ff5a36]">{score ?? "—"}</p>
+                  <p className="text-xs font-bold text-[#b7d4f5]">均分</p>
+                  <span className="game-badge game-badge-green mt-1 inline-grid px-3 py-1.5">
+                    <span className="stat-num text-2xl">{score ?? "—"}</span>
+                  </span>
                 </div>
               </div>
+              {combo >= 2 ? (
+                <p className="mt-3 inline-flex rounded-md border-[4px] border-[#071428] bg-[#ffe14a] px-3 py-1 text-xs font-black tracking-wide text-[#1a1208] shadow-[0_4px_0_#071428]">
+                  COMBO x{combo}
+                </p>
+              ) : null}
               <div className="mt-3 grid grid-cols-2 gap-2">
-                <div className="rounded-2xl bg-white/5 px-3 py-2.5">
-                  <p className="text-xs text-[#b7aea3]">
+                <div className="rounded-xl border-[3px] border-[#071428] bg-[#0d274d] px-3 py-2.5">
+                  <p className="text-xs font-bold text-[#b7d4f5]">
                     {exercise === "overhead-press" ? "肘角" : "膝角"}
                   </p>
-                  <p className="stat-num mt-1 text-2xl">{liveMetric ?? "—"}</p>
+                  <p className="stat-num mt-1 text-2xl text-[#3ec6ff]">{liveMetric ?? "—"}</p>
                 </div>
-                <div className="rounded-2xl bg-white/5 px-3 py-2.5">
-                  <p className="text-xs text-[#b7aea3]">状态</p>
-                  <p className="mt-1 text-sm font-medium">
+                <div className="rounded-xl border-[3px] border-[#071428] bg-[#0d274d] px-3 py-2.5">
+                  <p className="text-xs font-bold text-[#b7d4f5]">状态</p>
+                  <p className="mt-1 text-sm font-bold">
                     {frame.calibrated
                       ? "可以开始"
                       : exercise === "overhead-press"
@@ -829,20 +895,20 @@ export function SquatStudio() {
               </div>
               {!frame.calibrated && mode !== "idle" ? (
                 <Progress value={Math.round(frame.calibrationProgress * 100)} className="mt-4">
-                  <span className="text-xs text-[#b7aea3]">
+                  <span className="text-xs font-bold text-[#b7d4f5]">
                     {exercise === "overhead-press" ? "架铃标定" : "站姿标定"}
                   </span>
                 </Progress>
               ) : null}
             </section>
 
-            <section className="rounded-[24px] border border-white/10 bg-[#1c1916] p-4">
+            <section className="game-panel rounded-[22px] p-4">
               <div className="mb-2 flex items-center justify-between">
-                <h2 className="text-sm font-medium">动作检查</h2>
-                <span className="text-xs text-[#8f867c]">蓝色虚线是标准对照</span>
+                <h2 className="game-title text-lg">动作检查</h2>
+                <span className="text-xs font-bold text-[#8adcff]">蓝色虚影是标准对照</span>
               </div>
               {frame.checks.length === 0 ? (
-                <p className="text-sm leading-6 text-[#b7aea3]">
+                <p className="text-sm leading-6 text-[#d7ecff]">
                   开始训练后，这里会显示当前最需要注意的地方。
                 </p>
               ) : (
@@ -850,12 +916,12 @@ export function SquatStudio() {
                   {frame.checks.map((check) => (
                     <li
                       key={check.id}
-                      className="flex items-start gap-3 rounded-2xl bg-white/4 px-3 py-2"
+                      className="flex items-start gap-3 rounded-xl border-2 border-[#071428] bg-[#0d274d] px-3 py-2"
                     >
-                      <span className={`mt-1.5 size-2 shrink-0 rounded-full ${checkToneClass(check.tone)}`} />
+                      <span className={`mt-1.5 size-3 shrink-0 rounded-full border-2 border-[#071428] ${checkToneClass(check.tone)}`} />
                       <div className="min-w-0">
-                        <div className="text-sm font-medium">{check.label}</div>
-                        <div className="text-xs leading-5 text-[#b7aea3]">{check.detail}</div>
+                        <div className="text-sm font-bold">{check.label}</div>
+                        <div className="text-xs leading-5 text-[#b7d4f5]">{check.detail}</div>
                       </div>
                     </li>
                   ))}
@@ -863,10 +929,10 @@ export function SquatStudio() {
               )}
             </section>
 
-            <section className="rounded-[24px] border border-white/10 bg-[#1c1916] p-4">
-              <h2 className="text-sm font-medium">刚刚完成</h2>
+            <section className="game-panel rounded-[22px] p-4">
+              <h2 className="game-title text-lg">刚刚完成</h2>
               {frame.reps.length === 0 ? (
-                <p className="mt-3 text-sm leading-6 text-[#b7aea3]">
+                <p className="mt-3 text-sm leading-6 text-[#d7ecff]">
                   {exercise === "overhead-press"
                     ? "完成一次推起并放回肩前后，这里会记下得分。"
                     : "完成一次完整下蹲并站直后，这里会记下得分。"}
@@ -880,28 +946,30 @@ export function SquatStudio() {
                     .map((rep) => (
                       <li
                         key={rep.index}
-                        className="flex items-center justify-between gap-3 rounded-2xl bg-white/4 px-3 py-2.5"
+                        className="flex items-center justify-between gap-3 rounded-xl border-2 border-[#071428] bg-[#0d274d] px-3 py-2.5"
                       >
                         <div>
-                          <div className="text-sm">第 {rep.index} 次</div>
-                          <p className="text-xs text-[#b7aea3]">
+                          <div className="text-sm font-bold">第 {rep.index} 次</div>
+                          <p className="text-xs text-[#b7d4f5]">
                             {rep.issues.length > 0 ? rep.issues.join(" · ") : "动作稳定"}
                           </p>
                         </div>
-                        <span className="stat-num text-xl text-[#ff5a36]">{rep.score}</span>
+                        <span className="game-badge game-badge-orange min-w-12 px-2 py-1">
+                          <span className="stat-num text-lg">{rep.score}</span>
+                        </span>
                       </li>
                     ))}
                 </ul>
               )}
               {lastRep ? (
-                <p className="mt-3 text-xs leading-5 text-[#8f867c]">
+                <p className="mt-3 text-xs leading-5 text-[#b7d4f5]">
                   {"maxElbowAngle" in lastRep
                     ? `最近一次最大肘角 ${Math.round(lastRep.maxElbowAngle)}°${lastRep.lockedOut ? "，手臂已经锁定。" : "，手臂还没完全伸直。"}`
                     : `最近一次最低膝角 ${Math.round(lastRep.minKneeAngle)}°${lastRep.reachedParallel ? "，深度达到平行。" : "，深度还不够。"}`}
                 </p>
               ) : null}
               {summaryIssues.length > 0 ? (
-                <p className="mt-2 text-xs text-[#d8d0c6]">
+                <p className="mt-2 text-xs font-bold text-[#ffe14a]">
                   本组最常见：{summaryIssues[0][0]}（{summaryIssues[0][1]} 次）
                 </p>
               ) : null}
@@ -911,23 +979,22 @@ export function SquatStudio() {
       </main>
 
       {historyOpen ? (
-        <div className="fixed inset-0 z-40 flex justify-end bg-black/45 backdrop-blur-sm">
+        <div className="fixed inset-0 z-40 flex justify-end bg-[#071428]/70">
           <button
             type="button"
             className="absolute inset-0 cursor-default"
             aria-label="关闭训练记录"
             onClick={() => setHistoryOpen(false)}
           />
-          <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-white/10 bg-[#171411] p-5 shadow-2xl">
+          <aside className="relative z-10 flex h-full w-full max-w-md flex-col border-l-4 border-[#071428] bg-[#12305c] p-5 shadow-[-8px_0_0_#3ec6ff]">
             <div className="flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-lg font-semibold">训练记录</h2>
-                <p className="mt-1 text-sm text-[#b7aea3]">只保存在当前浏览器，不会上传。</p>
+                <h2 className="game-title text-2xl">训练记录</h2>
+                <p className="mt-1 text-sm font-medium text-[#b7d4f5]">只保存在当前浏览器，不会上传。</p>
               </div>
               <Button
-                variant="ghost"
+                variant="outline"
                 size="icon"
-                className="rounded-full"
                 onClick={() => setHistoryOpen(false)}
                 aria-label="关闭"
               >
@@ -936,19 +1003,19 @@ export function SquatStudio() {
             </div>
             <div className="mt-5 flex-1 space-y-2 overflow-y-auto">
               {history.length === 0 ? (
-                <p className="rounded-2xl bg-white/4 px-4 py-5 text-sm leading-6 text-[#b7aea3]">
+                <p className="rounded-xl border-[3px] border-[#071428] bg-[#0d274d] px-4 py-5 text-sm leading-6 text-[#d7ecff]">
                   还没有保存的训练。完成一组后点击「保存本组」。
                 </p>
               ) : (
                 history.slice(0, 12).map((session) => (
-                  <article key={session.id} className="rounded-2xl bg-white/4 px-4 py-3">
+                  <article key={session.id} className="rounded-xl border-[3px] border-[#071428] bg-[#0d274d] px-4 py-3">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm">{formatSessionTime(session.endedAt)}</span>
-                      <span className="stat-num text-lg text-[#ff5a36]">
-                        {session.averageScore ?? "—"}
+                      <span className="text-sm font-bold">{formatSessionTime(session.endedAt)}</span>
+                      <span className="game-badge game-badge-orange min-w-12 px-2 py-1">
+                        <span className="stat-num text-lg">{session.averageScore ?? "—"}</span>
                       </span>
                     </div>
-                    <p className="mt-1 text-xs leading-5 text-[#b7aea3]">
+                    <p className="mt-1 text-xs leading-5 text-[#b7d4f5]">
                       {session.exercise === "overhead-press" ? "肩上推举" : "深蹲"} ·{" "}
                       {session.view === "front" ? "正面" : "侧面"} · {session.reps.length} 次
                       {session.mode === "demo" ? " · 演示" : ""}
@@ -957,7 +1024,7 @@ export function SquatStudio() {
                     <Button
                       variant="ghost"
                       size="sm"
-                      className="mt-1 px-0 text-[#b7aea3]"
+                      className="mt-1 px-0 text-[#b7d4f5]"
                       onClick={() => setHistory(deleteSession(session.id))}
                     >
                       删除
@@ -969,7 +1036,7 @@ export function SquatStudio() {
             {history.length > 0 ? (
               <Button
                 variant="outline"
-                className="mt-4 rounded-full border-white/10"
+                className="mt-4"
                 onClick={() => setHistory(clearSessions())}
               >
                 清空历史

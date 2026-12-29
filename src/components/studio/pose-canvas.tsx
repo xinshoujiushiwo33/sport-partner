@@ -3,6 +3,12 @@
 import { SKELETON_EDGES, type Landmark } from "@/lib/pose/types"
 import type { GhostPose } from "@/lib/squat/ghost"
 import type { CueTone } from "@/lib/squat/analyze"
+import {
+  drawBuddyCharacter,
+  jointsFromGhost,
+  jointsFromLandmarks,
+  type BuddyGender,
+} from "./buddy-draw"
 
 type PoseCanvasProps = {
   video: HTMLVideoElement | null
@@ -11,63 +17,53 @@ type PoseCanvasProps = {
   mirror: boolean
   tone: CueTone
   demo: boolean
+  gender: BuddyGender
 }
 
 function toneColor(tone: CueTone): string {
-  if (tone === "error") return "#fb7185"
-  if (tone === "warning") return "#fbbf24"
-  if (tone === "good") return "#34d399"
-  return "#7dd3fc"
+  if (tone === "error") return "#ff7a7a"
+  if (tone === "warning") return "#ffe14a"
+  if (tone === "good") return "#3dff8a"
+  return "#8adcff"
 }
 
-export function drawPoseScene(
-  canvas: HTMLCanvasElement,
+function drawCourt(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  const gradient = ctx.createLinearGradient(0, 0, width, height)
+  gradient.addColorStop(0, "#123a78")
+  gradient.addColorStop(0.55, "#0d274d")
+  gradient.addColorStop(1, "#071428")
+  ctx.fillStyle = gradient
+  ctx.fillRect(0, 0, width, height)
+
+  ctx.save()
+  ctx.strokeStyle = "rgba(62, 198, 255, 0.18)"
+  ctx.lineWidth = 2
+  const inset = Math.min(width, height) * 0.08
+  ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2)
+  ctx.beginPath()
+  ctx.moveTo(width / 2, inset)
+  ctx.lineTo(width / 2, height - inset)
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.arc(width / 2, height / 2, Math.min(width, height) * 0.16, 0, Math.PI * 2)
+  ctx.stroke()
+  ctx.strokeStyle = "rgba(255, 122, 26, 0.16)"
+  ctx.beginPath()
+  ctx.arc(width / 2, height * 0.18, Math.min(width, height) * 0.12, 0, Math.PI)
+  ctx.stroke()
+  ctx.restore()
+}
+
+function drawSkeleton(
+  ctx: CanvasRenderingContext2D,
   props: PoseCanvasProps,
+  mapX: (x: number) => number,
+  mapY: (y: number) => number,
 ) {
-  const ctx = canvas.getContext("2d")
-  if (!ctx) return
-  const { width, height } = canvas
-  ctx.clearRect(0, 0, width, height)
-
-  if (props.video && props.video.readyState >= 2) {
-    ctx.save()
-    if (props.mirror) {
-      ctx.translate(width, 0)
-      ctx.scale(-1, 1)
-    }
-    ctx.drawImage(props.video, 0, 0, width, height)
-    ctx.restore()
-  } else {
-    const gradient = ctx.createLinearGradient(0, 0, width, height)
-    gradient.addColorStop(0, "#2a211c")
-    gradient.addColorStop(0.55, "#171310")
-    gradient.addColorStop(1, "#100e0c")
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, width, height)
-    ctx.strokeStyle = "rgba(255, 90, 54, 0.08)"
-    ctx.lineWidth = 1
-    for (let x = 0; x < width; x += 42) {
-      ctx.beginPath()
-      ctx.moveTo(x, 0)
-      ctx.lineTo(x, height)
-      ctx.stroke()
-    }
-    ctx.strokeStyle = "rgba(214, 255, 74, 0.05)"
-    for (let y = 0; y < height; y += 42) {
-      ctx.beginPath()
-      ctx.moveTo(0, y)
-      ctx.lineTo(width, y)
-      ctx.stroke()
-    }
-  }
-
-  const mapX = (x: number) => (props.mirror ? (1 - x) * width : x * width)
-  const mapY = (y: number) => y * height
-
   if (props.ghost) {
     ctx.save()
-    ctx.strokeStyle = "rgba(56, 189, 248, 0.9)"
-    ctx.fillStyle = "rgba(56, 189, 248, 0.9)"
+    ctx.strokeStyle = "rgba(138, 220, 255, 0.92)"
+    ctx.fillStyle = "rgba(138, 220, 255, 0.92)"
     ctx.lineWidth = 4
     ctx.setLineDash([8, 6])
     for (const [from, to] of SKELETON_EDGES) {
@@ -111,5 +107,54 @@ export function drawPoseScene(
       ctx.fill()
     }
     ctx.restore()
+  }
+}
+
+export function drawPoseScene(
+  canvas: HTMLCanvasElement,
+  props: PoseCanvasProps,
+) {
+  const ctx = canvas.getContext("2d")
+  if (!ctx) return
+  const { width, height } = canvas
+  ctx.clearRect(0, 0, width, height)
+
+  const liveCamera = Boolean(props.video && props.video.readyState >= 2)
+  if (liveCamera && props.video) {
+    ctx.save()
+    if (props.mirror) {
+      ctx.translate(width, 0)
+      ctx.scale(-1, 1)
+    }
+    ctx.drawImage(props.video, 0, 0, width, height)
+    ctx.restore()
+  } else {
+    drawCourt(ctx, width, height)
+  }
+
+  const mapX = (x: number) => (props.mirror ? (1 - x) * width : x * width)
+  const mapY = (y: number) => y * height
+
+  if (!props.demo) {
+    drawSkeleton(ctx, props, mapX, mapY)
+    return
+  }
+
+  if (props.ghost) {
+    drawBuddyCharacter(ctx, jointsFromGhost(props.ghost, mapX, mapY), {
+      variant: "ghost",
+      tone: "info",
+      opacity: liveCamera ? 0.88 : 1,
+      gender: props.gender,
+    })
+  }
+
+  if (props.landmarks) {
+    drawBuddyCharacter(ctx, jointsFromLandmarks(props.landmarks, mapX, mapY), {
+      variant: "live",
+      tone: props.tone,
+      opacity: liveCamera ? 0.82 : 1,
+      gender: props.gender,
+    })
   }
 }

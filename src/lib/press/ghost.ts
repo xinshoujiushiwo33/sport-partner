@@ -78,12 +78,25 @@ function buildSideGhost(landmarks: Landmark[], press: number): GhostPose | null 
 
   const wristY = lerp(shoulder.y + 0.02, shoulder.y - 0.2, press)
   const elbowY = lerp(shoulder.y + 0.12, shoulder.y - 0.1, press)
+  const ankle = landmarks[left ? POSE.LEFT_ANKLE : POSE.RIGHT_ANKLE]
+  const knee = landmarks[left ? POSE.LEFT_KNEE : POSE.RIGHT_KNEE]
   const joints: GhostPose["joints"] = {
     [left ? POSE.LEFT_SHOULDER : POSE.RIGHT_SHOULDER]: { x: shoulder.x, y: shoulder.y },
     [left ? POSE.LEFT_ELBOW : POSE.RIGHT_ELBOW]: { x: shoulder.x + 0.015, y: elbowY },
     [left ? POSE.LEFT_WRIST : POSE.RIGHT_WRIST]: { x: shoulder.x, y: wristY },
     [left ? POSE.LEFT_HIP : POSE.RIGHT_HIP]: { x: hip.x, y: hip.y },
   }
+  // The illustrated ghost is placed from the ankles, so the side press overlay needs them.
+  if (ankle) {
+    joints[left ? POSE.LEFT_ANKLE : POSE.RIGHT_ANKLE] = { x: ankle.x, y: ankle.y }
+  }
+  if (knee) {
+    joints[left ? POSE.LEFT_KNEE : POSE.RIGHT_KNEE] = { x: knee.x, y: knee.y }
+  }
+  const heel = landmarks[left ? POSE.LEFT_HEEL : POSE.RIGHT_HEEL]
+  const foot = landmarks[left ? POSE.LEFT_FOOT : POSE.RIGHT_FOOT]
+  if (heel) joints[left ? POSE.LEFT_HEEL : POSE.RIGHT_HEEL] = { x: heel.x, y: heel.y }
+  if (foot) joints[left ? POSE.LEFT_FOOT : POSE.RIGHT_FOOT] = { x: foot.x, y: foot.y }
   if (landmarks[POSE.NOSE]) {
     joints[POSE.NOSE] = { x: shoulder.x + 0.03, y: shoulder.y - 0.1 }
   }
