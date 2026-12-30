@@ -1,26 +1,20 @@
-# sport-partner Blender demo animation
+# Illustrated demo animation (Blender)
 
-Generates 24-frame RGBA sequences for squat and overhead-press demos.
+Builds continuous demo frames by warping the approved illustrations in
+`public/characters/poses/` — not procedural block characters.
 
-## Output
+## Behavior
 
-`public/characters/anim/{gender}-{view}-{exercise}/00.png` … `23.png`
-
-- gender: `female` | `male`
-- view: `front` | `side`
-- exercise: `squat` | `press`
+- At squat/press key amounts `0 / 0.25 / 0.5 / 0.75 / 1`, the original PNGs are copied unchanged.
+- Between keyframes, Blender runs a Moving Least Squares remap of the source illustration toward the next pose using silhouette handles.
+- Output: `public/characters/anim/{gender}-{view}-{exercise}/00.png` … `23.png`
 
 ## Render
 
 ```bash
-SPORT_PARTNER_ANIM_OUT=/workspace/sport-partner/public/characters/anim \
+SPORT_PARTNER_ANIM_OUT=/path/to/public/characters/anim \
 SPORT_PARTNER_FRAMES=24 \
-/workspace/blender-linux/blender-5.3.1-linux-x64/blender -b --python render_demo_anim.py
+blender -b --python tools/blender/render_demo_anim.py
 ```
 
-Optional: `SPORT_PARTNER_ONLY=female-front-squat` to render one sequence.
-
-## Notes
-
-Procedural NPR meshes match wardrobe colors and smile/glasses cues from the approved illustrations.
-They are geometric rather than soft digital-painting style. Playback uses one opaque frame per depth step (no crossfade) to avoid double-exposure ghosting.
+Optional: `SPORT_PARTNER_ONLY=female-front-squat`
