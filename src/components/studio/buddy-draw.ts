@@ -52,10 +52,12 @@ type SpriteMetrics = {
 type LoadedSprite = {
   image: HTMLImageElement
   metrics: SpriteMetrics | null
-  ghost: HTMLCanvasElement | null
 }
 
+// The reference overlay and the character can briefly use different sequences.
+const MAX_CACHED_SEQUENCES = 2
 const sprites = new Map<string, LoadedSprite>()
+const cachedSequences = new Set<string>()
 
 function visiblePoint(
   landmarks: Landmark[],
@@ -245,6 +247,8 @@ function measureSprite(image: HTMLImageElement): SpriteMetrics | null {
     }
   }
 
+  canvas.width = 0
+  canvas.height = 0
   return {
     footY: maxY,
     centerX,
@@ -253,8 +257,13 @@ function measureSprite(image: HTMLImageElement): SpriteMetrics | null {
   }
 }
 
+let ghostCanvas: HTMLCanvasElement | null = null
+let ghostImage: HTMLImageElement | null = null
+
 function tintGhost(image: HTMLImageElement): HTMLCanvasElement | null {
-  const canvas = document.createElement("canvas")
+  if (ghostCanvas && ghostImage === image) return ghostCanvas
+  const canvas = ghostCanvas ?? document.createElement("canvas")
+  // Resizing clears the previous frame and resets the drawing state.
   canvas.width = image.naturalWidth
   canvas.height = image.naturalHeight
   const ctx = canvas.getContext("2d")
@@ -263,28 +272,58 @@ function tintGhost(image: HTMLImageElement): HTMLCanvasElement | null {
   ctx.globalCompositeOperation = "source-atop"
   ctx.fillStyle = "rgba(62, 198, 255, 0.82)"
   ctx.fillRect(0, 0, canvas.width, canvas.height)
+  ghostCanvas = canvas
+  ghostImage = image
   return canvas
 }
 
-function ensureSprites() {
+function releaseSequence(dir: string) {
+  for (let frame = 0; frame < BUDDY_ANIM_FRAMES; frame += 1) {
+    const key = `${dir}/${String(frame).padStart(2, "0")}`
+    const sprite = sprites.get(key)
+    if (!sprite) continue
+    sprite.image.onload = null
+    if (ghostImage === sprite.image) ghostImage = null
+    sprite.image.removeAttribute("src")
+    sprites.delete(key)
+  }
+  cachedSequences.delete(dir)
+}
+
+function ensureSprites(
+  gender: BuddyGender,
+  view: ViewName,
+  exercise: ExerciseAnim,
+  amount: number,
+) {
   if (typeof window === "undefined") return
-  for (const gender of ["male", "female"] as const) {
-    for (const view of ["front", "side"] as const) {
-      for (const exercise of ["squat", "press"] as const) {
-        for (let frame = 0; frame < BUDDY_ANIM_FRAMES; frame += 1) {
-          const key = animFrameKey(gender, view, exercise, frame)
-          if (sprites.has(key)) continue
-          const image = new Image()
-          const sprite: LoadedSprite = { image, metrics: null, ghost: null }
-          sprites.set(key, sprite)
-          image.onload = () => {
-            sprite.metrics = measureSprite(image)
-            sprite.ghost = tintGhost(image)
-          }
-          image.src = `/characters/anim/${animDir(gender, view, exercise)}/${String(frame).padStart(2, "0")}.png`
-        }
-      }
+  const dir = animDir(gender, view, exercise)
+  if (cachedSequences.has(dir)) {
+    cachedSequences.delete(dir)
+    cachedSequences.add(dir)
+    return
+  }
+  while (cachedSequences.size >= MAX_CACHED_SEQUENCES) {
+    const oldest = cachedSequences.values().next().value
+    if (oldest === undefined) break
+    releaseSequence(oldest)
+  }
+  cachedSequences.add(dir)
+  const first = frameIndex(amount)
+  const order = [first]
+  for (let frame = 0; frame < BUDDY_ANIM_FRAMES; frame += 1) {
+    if (frame !== first) order.push(frame)
+  }
+  for (const frame of order) {
+    const key = animFrameKey(gender, view, exercise, frame)
+    const image = new Image()
+    const sprite: LoadedSprite = { image, metrics: null }
+    sprites.set(key, sprite)
+    image.onload = () => {
+      sprite.metrics = measureSprite(image)
     }
+    if (frame === first) image.fetchPriority = "high"
+    image.src = `/characters/anim/${dir}/${String(frame).padStart(2, "0")}.png`
   }
 }
 
@@ -382,7 +421,7 @@ function drawSprite(
 ) {
   const metrics = sprite.metrics
   if (!metrics || alpha <= 0.01) return
-  const source = ghost ? sprite.ghost : sprite.image
+  const source = ghost ? tintGhost(sprite.image) : sprite.image
   if (!source) return
   const scale = frame.bodyHeight / metrics.bodyHeight
   const width = sprite.image.naturalWidth * scale
@@ -428,7 +467,6 @@ export function drawBuddyCharacter(
   joints: BuddyJoints,
   style: BuddyStyle,
 ) {
-  ensureSprites()
   const gender = style.gender ?? "male"
   const picked = pickView(joints)
   const frame = landmarkFrame(joints, picked.view, picked.side)
@@ -440,6 +478,7 @@ export function drawBuddyCharacter(
   const facing = picked.view === "side" ? facingFromJoints(joints, picked.side) : 1
   const ghost = style.variant === "ghost"
   const exercise: ExerciseAnim = press ? "press" : "squat"
+  ensureSprites(gender, picked.view, exercise, amount)
   const sprite = readyAnimSprite(gender, picked.view, exercise, amount)
   if (!sprite) return
 
