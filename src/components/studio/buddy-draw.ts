@@ -36,18 +36,11 @@ type BuddyStyle = {
   gender?: BuddyGender
 }
 
-type PoseName =
-  | "stand"
-  | "squat25"
-  | "squat50"
-  | "squat75"
-  | "squat"
-  | "rack"
-  | "press25"
-  | "press50"
-  | "press75"
-  | "press"
+type ExerciseAnim = "squat" | "press"
 type ViewName = "front" | "side"
+
+/** Blender-rendered frame count per gender/view/exercise (amount 0→1). */
+export const BUDDY_ANIM_FRAMES = 24
 
 type SpriteMetrics = {
   footY: number
@@ -62,20 +55,6 @@ type LoadedSprite = {
   ghost: HTMLCanvasElement | null
 }
 
-const POSE_NAMES: PoseName[] = [
-  "stand",
-  "squat25",
-  "squat50",
-  "squat75",
-  "squat",
-  "rack",
-  "press25",
-  "press50",
-  "press75",
-  "press",
-]
-const SQUAT_STAGES: PoseName[] = ["stand", "squat25", "squat50", "squat75", "squat"]
-const PRESS_STAGES: PoseName[] = ["rack", "press25", "press50", "press75", "press"]
 const sprites = new Map<string, LoadedSprite>()
 
 function visiblePoint(
@@ -202,8 +181,16 @@ function facingFromJoints(joints: BuddyJoints, side: "left" | "right"): 1 | -1 {
   return 1
 }
 
-function spriteKey(gender: BuddyGender, view: ViewName, pose: PoseName) {
-  return `${gender}-${view}-${pose}`
+function animDir(gender: BuddyGender, view: ViewName, exercise: ExerciseAnim) {
+  return `${gender}-${view}-${exercise}`
+}
+
+function animFrameKey(gender: BuddyGender, view: ViewName, exercise: ExerciseAnim, frame: number) {
+  return `${animDir(gender, view, exercise)}/${String(frame).padStart(2, "0")}`
+}
+
+function frameIndex(amount: number) {
+  return clamp(Math.floor(amount * (BUDDY_ANIM_FRAMES - 0.001)), 0, BUDDY_ANIM_FRAMES - 1)
 }
 
 function measureSprite(image: HTMLImageElement): SpriteMetrics | null {
@@ -283,49 +270,46 @@ function ensureSprites() {
   if (typeof window === "undefined") return
   for (const gender of ["male", "female"] as const) {
     for (const view of ["front", "side"] as const) {
-      for (const pose of POSE_NAMES) {
-        const key = spriteKey(gender, view, pose)
-        if (sprites.has(key)) continue
-        const image = new Image()
-        const sprite: LoadedSprite = { image, metrics: null, ghost: null }
-        sprites.set(key, sprite)
-        image.onload = () => {
-          sprite.metrics = measureSprite(image)
-          sprite.ghost = tintGhost(image)
+      for (const exercise of ["squat", "press"] as const) {
+        for (let frame = 0; frame < BUDDY_ANIM_FRAMES; frame += 1) {
+          const key = animFrameKey(gender, view, exercise, frame)
+          if (sprites.has(key)) continue
+          const image = new Image()
+          const sprite: LoadedSprite = { image, metrics: null, ghost: null }
+          sprites.set(key, sprite)
+          image.onload = () => {
+            sprite.metrics = measureSprite(image)
+            sprite.ghost = tintGhost(image)
+          }
+          image.src = `/characters/anim/${animDir(gender, view, exercise)}/${String(frame).padStart(2, "0")}.png`
         }
-        image.src = `/characters/poses/${key}.png`
       }
     }
   }
 }
 
-function readySprite(gender: BuddyGender, view: ViewName, pose: PoseName) {
-  const sprite = sprites.get(spriteKey(gender, view, pose))
+function readySprite(gender: BuddyGender, view: ViewName, exercise: ExerciseAnim, frame: number) {
+  const sprite = sprites.get(animFrameKey(gender, view, exercise, frame))
   if (!sprite?.image.complete || !sprite.metrics || sprite.image.naturalWidth === 0) return null
   return sprite
 }
 
-function stagePose(stages: PoseName[], amount: number): PoseName {
-  const index = clamp(Math.floor(amount * (stages.length - 0.001)), 0, stages.length - 1)
-  return stages[index]
-}
-
-function readyStageSprite(
+function readyAnimSprite(
   gender: BuddyGender,
   view: ViewName,
-  stages: PoseName[],
+  exercise: ExerciseAnim,
   amount: number,
 ) {
-  const preferred = stages.indexOf(stagePose(stages, amount))
-  for (let offset = 0; offset < stages.length; offset += 1) {
+  const preferred = frameIndex(amount)
+  for (let offset = 0; offset < BUDDY_ANIM_FRAMES; offset += 1) {
     const lower = preferred - offset
     const upper = preferred + offset
     if (lower >= 0) {
-      const sprite = readySprite(gender, view, stages[lower])
+      const sprite = readySprite(gender, view, exercise, lower)
       if (sprite) return sprite
     }
-    if (offset > 0 && upper < stages.length) {
-      const sprite = readySprite(gender, view, stages[upper])
+    if (offset > 0 && upper < BUDDY_ANIM_FRAMES) {
+      const sprite = readySprite(gender, view, exercise, upper)
       if (sprite) return sprite
     }
   }
@@ -455,8 +439,8 @@ export function drawBuddyCharacter(
   if (press && amount > 0.35) frame.bodyHeight *= 0.84
   const facing = picked.view === "side" ? facingFromJoints(joints, picked.side) : 1
   const ghost = style.variant === "ghost"
-  const stages = press ? PRESS_STAGES : SQUAT_STAGES
-  const sprite = readyStageSprite(gender, picked.view, stages, amount)
+  const exercise: ExerciseAnim = press ? "press" : "squat"
+  const sprite = readyAnimSprite(gender, picked.view, exercise, amount)
   if (!sprite) return
 
   ctx.save()
@@ -465,7 +449,7 @@ export function drawBuddyCharacter(
   const drawFrame = ghost
     ? { ...frame, bodyHeight: frame.bodyHeight * 1.06, footY: frame.footY + 3 }
     : frame
-  // One opaque keyframe per stage. Crossfading two poses left a double-exposure ghost.
+  // One opaque Blender frame per depth step. No crossfade — avoids double-exposure ghosting.
   drawSprite(ctx, sprite, drawFrame, facing, ghost, 1)
   if (!ghost) drawToneRing(ctx, frame, style.tone)
   ctx.restore()
