@@ -52,6 +52,7 @@ import {
   writeVoicePreference,
 } from "@/lib/voice/coach-voice"
 import { BUDDY_NAMES, type BuddyGender } from "./buddy-draw"
+import { TrialFeedback } from "./trial-feedback"
 import { drawPoseScene } from "./pose-canvas"
 
 type SessionMode = "idle" | "camera" | "demo"
@@ -556,8 +557,8 @@ export function SquatStudio() {
   return (
     <div className="studio-shell flex min-h-full flex-1 flex-col text-[#f4fbff] lg:h-dvh lg:overflow-hidden">
       <header className="shrink-0 px-4 pt-3 sm:px-6">
-        <div className="mx-auto flex w-full max-w-6xl items-center justify-between gap-3">
-          <div>
+        <div className="mx-auto flex w-full max-w-6xl flex-wrap items-center justify-between gap-3">
+          <div className="shrink-0 whitespace-nowrap">
             <h1 className="game-title text-2xl leading-none sm:text-3xl">健身搭子</h1>
             <p className="mt-1 text-xs font-medium text-[#b7d4f5]">实时动作纠正</p>
           </div>
@@ -576,6 +577,15 @@ export function SquatStudio() {
               {voiceEnabled ? <Volume2 /> : <VolumeX />}
               <span className="hidden sm:inline">语音</span>
             </Toggle>
+            <TrialFeedback
+              context={{
+                exercise,
+                view,
+                mode,
+                reps: frame.reps,
+                cameraError,
+              }}
+            />
             <Button
               variant="outline"
               onClick={() => setHistoryOpen(true)}
